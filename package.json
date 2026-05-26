@@ -2,10 +2,13 @@
   "name": "vision-cull-pro",
   "version": "1.1.1",
   "description": "Local Event Photo Culler - local vision algorithms to discard blurred or closed-eye photos",
-  "main": "main.js",
+  "main": "electron/main.js",
   "scripts": {
     "start": "NODE_ENV=development electron .",
+    "dev:app": "node scripts/dev-app.mjs",
     "dev": "vite",
+    "smoke": "node scripts/smoke.mjs",
+    "eval:local": "node scripts/local-engine-eval.mjs",
     "build": "vite build",
     "pack:mac": "electron-builder --mac",
     "pack:win": "electron-builder --win"
@@ -36,10 +39,9 @@
       "!venv311${/*}",
       "!venv${/*}",
       "!__pycache__${/*}",
-      "!**/*.py",
-      "!**/*.spec",
+      "!python${/*}",
       "!**/*.md",
-      "!requirements.txt"
+      "!python/requirements.txt"
     ],
     "mac": {
       "category": "public.app-category.photography",

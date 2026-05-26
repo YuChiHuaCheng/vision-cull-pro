@@ -1,61 +1,152 @@
-# VisionCull Pro 📸
+# VisionCull Pro
 
-VisionCull Pro 是一款专为摄影师打造的**本地化、隐私安全的沉浸式 AI 废片筛选工具**。
+VisionCull Pro 是一个本地优先的活动照片筛选工具，当前采用 Electron + React + Python 分析器的桌面架构。
 
-它利用本地运行的深度学习视觉模型，能在**无需联网、不上传任何照片**的情况下，毫秒级扫描你的摄影作品，自动剔除**严重失焦、动态模糊**的废片，为你极大地节省选图时间。
+产品目标是围绕婚礼、活动、跟拍等高量照片场景，帮助用户在本地完成项目管理、本地模型/规则筛选、人工复核和结果导出，而不依赖云端托管流程。
 
-## ✨ 核心特性 / Features
-- 🛡️ **100% 本地运算**：基于 Node.js 与 Python 本地进程通信，绝对保护商业摄影隐私。
-- 🧠 **AI 视觉引擎**：内置 Laplacian 方差检测算法，精准定位画面失焦与运动模糊。
-- 🎛️ **三档动态阈值调控**：无论是手机随拍、单反直出还是苛刻的内棚商业摄影，皆可自定义过滤锐度下限。
-- 🛸 **赛博极简美学 UI**：暗黑沉浸式工作台设计，支持原生系统级的文件夹拉起交互，提供流畅的客户端级体验。
-- ⚡ **智能无损分发**：判定合格的照片将自动被安全拷贝至带时间戳的专属目录内（例如 `Selected_Good_2024...`），绝不破坏源文件。
+当前 v1 目标是本机稳定版：优先保证当前 Mac 本机上的完整工作流稳定，不包含签名安装包、跨机器分发和云端 AI provider。
 
-## 🚀 快速启动 / Getting Started
+## 目录结构
 
-### 1. 环境准备 (Prerequisites)
-跑通此应用，您需要确保本地系统已经安装：
-- **Node.js** (推荐 v18 或以上版本)
-- **Python** (推荐 3.10 或 3.11 版本)
+当前项目按“桌面壳层 / 本地服务 / 渲染界面 / 分析器 / 参考资料”来组织：
 
-### 2. 初始化核心依赖 (Installation)
-本项目采用了虚拟环境以防止污染您本地的 Python 环境。
+```text
+event-photo-culler/
+├─ electron/              # Electron 主进程、preload、IPC、services
+├─ src/
+│  ├─ app/                # 渲染层应用入口
+│  ├─ features/           # 三个主页面和页面级功能
+│  ├─ shared/             # 通用布局、导航、bridge、结果模型
+│  └─ legacy/             # 旧组件，保留作参考，当前不走主链路
+├─ python/                # Python 分析器、依赖清单、打包 spec
+├─ scripts/               # 开发与 smoke 脚本
+├─ docs/                  # 重构/审计文档
+├─ UI/                    # 视觉参考稿（白天/黑夜模式）
+├─ test-photos/           # 项目内样例/夹具目录
+├─ public/                # 静态资源
+├─ index.html             # Vite HTML 入口
+├─ package.json
+└─ vite.config.js
+```
+
+## 关键模块
+
+- [electron/main.js](/Users/dylanzeng/Desktop/vibe-project/event-photo-culler/electron/main.js)：Electron 主进程入口，负责窗口、协议、生命周期和装配。
+- `electron/ipc/`：IPC 注册层。
+- `electron/services/`：扫描、元数据、处理、导出、缓存、分析运行时等本地能力。
+- [src/app/App.jsx](/Users/dylanzeng/Desktop/vibe-project/event-photo-culler/src/app/App.jsx)：渲染层应用入口。
+- `src/features/project-overview/`：项目总览页。
+- `src/features/photo-culling/`：照片筛选页。
+- `src/features/preferences/`：偏好设置页。
+- `src/shared/bridge/`：renderer 访问 Electron 的桥接层。
+- `src/shared/results/`：筛选结果和判定逻辑。
+- [python/analyzer.py](/Users/dylanzeng/Desktop/vibe-project/event-photo-culler/python/analyzer.py)：本地 Python 图像分析器。
+
+## 环境要求
+
+- Node.js 18+
+- Python 3.10 或 3.11
+
+## 安装依赖
 
 ```bash
-# 克隆仓库
-git clone https://github.com/YuChiHuaCheng/vision-cull-pro.git
-cd vision-cull-pro
-
-# 1. 安装前端 Node 依赖包
 npm install
-
-# 2. 安装 Python 算法级依赖
-# 推荐使用 uv 或 pip 创建虚拟环境
-python3 -m venv venv311
-source venv311/bin/activate  # Mac/Linux 激活虚拟环境
-# .\venv311\Scripts\activate # Windows 激活虚拟环境
-
-pip install -r requirements.txt
+uv venv .venv --python 3.11
+uv pip install --python .venv/bin/python -r python/requirements.txt
 ```
 
-### 3. 点火运行 (Run)
-确保终端停留在项目根目录，并执行：
+## 本地开发
+
+启动完整桌面 demo：
+
 ```bash
-node server.js
+npm run dev:app
 ```
-随后，打开您的浏览器，访问 `http://localhost:3000` 即可步入您的 AI 选片控制台。
 
-## 💡 使用说明 / Usage
-1. 点击左侧配置面板的 **“浏览本地文件”**，在弹出的原生窗口中选择您的目标照片文件夹。
-2. 拖动 **“清晰度阈值”** 滑块，选择符合您当前批次照片的严苛标准（推荐日常单反使用 300 左右的标准）。
-3. 点击 **“开始执行扫描”**。
-4. 在右侧的 **“处理日志终端”** 喝杯咖啡，静看 AI 引擎飞速运转。
-5. 扫描结束后，去您选择的源文件夹同级目录下，寻找名为 `Selected_Good_时间戳` 的新文件夹，那里装着所有过滤后的成片。
+这个命令会先启动 Vite，再启动 Electron。
 
-## 🤝 贡献与反馈 / Contributing
-本项目起初为解决独立摄影师的高强度机械劳动而生。欢迎提交 Pull Requests 加入更多 AI 维度（例如闭眼检测、表情评估等）！
+如果需要分开调试：
 
-如果有遇到任何 Bug，也欢迎开启 Issue 进行反馈。
+```bash
+npm run dev
+npm start
+```
 
-## 📄 开源协议 / License
-本项目采用 [MIT License](LICENSE) 协议开源。
+- `npm run dev`：只启动前端开发服务器
+- `npm start`：只启动 Electron 壳层
+
+## 本地引擎
+
+当前筛选主链路锁定本地模型，不调用云端 AI。分析器使用 YuNet ONNX 做人脸检测、OCEC ONNX 做闭眼识别，并保留 Haar 降级检测；同时输出曝光诊断，用于把明显欠曝/过曝照片打入复核。
+
+v1 的本地引擎策略偏保守：明显无法确认质量的照片会进入复核，避免把应保留照片直接淘汰。
+
+运行本地样例集评测：
+
+```bash
+npm run eval:local
+```
+
+也可以传入指定样例目录和清晰度阈值：
+
+```bash
+npm run eval:local -- /path/to/photos 200
+```
+
+评测摘要会输出 keep / reject / needsReview、检出人脸数、ONNX 就绪情况、检测器分布、曝光状态分布、按标签拆分的结果分布和主要原因，并写入 `reports/local-engine-latest.json` 方便复查具体样例。
+
+## RAW / exiftool
+
+开发环境优先使用项目本地 exiftool：
+
+```bash
+.local-tools/exiftool -ver
+```
+
+当前本机已验证版本为 `13.58`。如果 exiftool 不可用，RAW 预览和 RAW 元数据读取会进入降级状态；JPG/PNG 筛选、人工复核、照片导出和 XMP sidecar 写入仍可继续。
+
+## 导出
+
+- 照片导出会按偏好设置选择输出位置，并在完成后返回输出目录。
+- XMP 写入支持保留 / 淘汰 / 全部，支持跳过或覆盖已有 XMP，并返回写入、跳过和失败数量。
+
+## 验证
+
+```bash
+npm run build
+npm run smoke
+```
+
+`npm run smoke` 当前会检查：
+
+- Electron 主进程脚本语法
+- 若干 Electron 核心模块语法
+- 前端生产构建
+- Python 分析器 daemon 基本可用性
+
+## 打包
+
+```bash
+npm run pack:mac
+npm run pack:win
+```
+
+## 设计参考
+
+- [UI/design.md](/Users/dylanzeng/Desktop/vibe-project/event-photo-culler/UI/design.md)
+- `UI/白天模式/`
+- `UI/黑夜模式/`
+
+这些文件是当前桌面界面重做时的重要视觉参考，不属于运行时代码。
+
+## 工作文档
+
+- [docs/next-session-todo.md](/Users/dylanzeng/Desktop/vibe-project/event-photo-culler/docs/next-session-todo.md)：下一次开新对话时优先阅读的待办与交接文档
+- [docs/refactor-audit.md](/Users/dylanzeng/Desktop/vibe-project/event-photo-culler/docs/refactor-audit.md)：较早期的重构审计，部分结论已被后续实现覆盖
+
+## 当前工程约定
+
+- 保持 Electron 路线，优先本地工作流。
+- 主进程职责尽量留在 `electron/services/` 和 `electron/ipc/`，避免重新堆回入口文件。
+- 渲染层新增页面或大块功能时，优先放进 `src/features/`，通用逻辑放进 `src/shared/`。
+- `src/legacy/` 中的旧组件默认不继续扩展，除非明确决定复用。

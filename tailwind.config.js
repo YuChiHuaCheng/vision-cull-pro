@@ -8,31 +8,26 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Theme variables mapping with alpha-value support
-        base: 'rgb(var(--color-base) / <alpha-value>)',
-        panel: 'rgb(var(--color-panel) / <alpha-value>)',
-        surface: 'rgb(var(--color-surface) / <alpha-value>)',
-        border: 'rgb(var(--color-border) / <alpha-value>)',
-        'border-hover': 'rgb(var(--color-border-hover) / <alpha-value>)',
-        text: {
-          primary: 'rgb(var(--text-primary) / <alpha-value>)',
-          secondary: 'rgb(var(--text-secondary) / <alpha-value>)',
-          muted: 'rgb(var(--text-muted) / <alpha-value>)',
-        },
-        status: {
-          keep: 'rgb(var(--status-keep) / <alpha-value>)',
-          'keep-dim': 'rgb(var(--status-keep-dim) / 0.15)',
-          reject: 'rgb(var(--status-reject) / <alpha-value>)',
-          'reject-dim': 'rgb(var(--status-reject-dim) / 0.15)',
-          fail: 'rgb(var(--status-fail) / <alpha-value>)',
-          'fail-dim': 'rgb(var(--status-fail-dim) / 0.15)',
-        },
-        accent: 'rgb(var(--color-accent) / <alpha-value>)',
-        'accent-dim': 'rgb(var(--color-accent-dim) / 0.15)',
+        page: 'rgb(var(--bg-page) / <alpha-value>)',
+        sidebar: 'rgb(var(--bg-sidebar) / <alpha-value>)',
+        card: 'rgb(var(--bg-card) / <alpha-value>)',
+        'card-soft': 'rgb(var(--bg-card-soft) / <alpha-value>)',
+        'app-border': 'rgb(var(--border-default) / <alpha-value>)',
+        'app-border-strong': 'rgb(var(--border-strong) / <alpha-value>)',
+        'app-text': 'rgb(var(--text-primary) / <alpha-value>)',
+        'app-text-secondary': 'rgb(var(--text-secondary) / <alpha-value>)',
+        'app-text-tertiary': 'rgb(var(--text-tertiary) / <alpha-value>)',
+        accent: 'rgb(var(--accent-primary) / <alpha-value>)',
+        'accent-hover': 'rgb(var(--accent-primary-hover) / <alpha-value>)',
+        'accent-contrast': 'rgb(var(--accent-contrast) / <alpha-value>)',
+        'accent-soft': 'rgb(var(--accent-soft) / <alpha-value>)',
+        success: 'rgb(var(--success) / <alpha-value>)',
+        warning: 'rgb(var(--warning) / <alpha-value>)',
+        danger: 'rgb(var(--danger) / <alpha-value>)',
+        info: 'rgb(var(--info) / <alpha-value>)',
       },
       fontFamily: {
-        sans: ['"Inter"', 'system-ui', '-apple-system', 'sans-serif'],
-        mono: ['"JetBrains Mono"', '"SF Mono"', 'ui-monospace', 'monospace'],
+        sans: ['"Inter"', '"SF Pro Display"', '"PingFang SC"', '"Microsoft YaHei"', 'sans-serif'],
       },
       animation: {
         'fade-in': 'fadeIn 0.2s ease-out forwards',
@@ -49,8 +44,8 @@ export default {
         }
       },
       boxShadow: {
-        'soft-sm': '0 1px 2px 0 rgba(0, 0, 0, 0.05)',
-        'soft-md': '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)',
+        'app-card': 'var(--shadow-card)',
+        'app-soft': 'var(--shadow-soft)',
       }
     },
   },
