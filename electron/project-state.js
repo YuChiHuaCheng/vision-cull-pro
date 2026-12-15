@@ -3,42 +3,64 @@ const path = require('path');
 
 const STORE_FILE = 'project-state.json';
 
-function ensureStoreDir(storePath) {
-    const dir = path.dirname(storePath);
-    if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-    }
-}
-
 function readStore(fsModule, storePath) {
+    const empty = { recentProjectPath: '', projects: {} };
+    let raw;
     try {
-        if (!fsModule.existsSync(storePath)) {
-            return {
-                recentProjectPath: '',
-                projects: {},
-            };
-        }
-
-        const raw = fsModule.readFileSync(storePath, 'utf8');
-        const parsed = JSON.parse(raw);
-        return {
-            recentProjectPath: parsed.recentProjectPath || '',
-            projects: parsed.projects && typeof parsed.projects === 'object' ? parsed.projects : {},
-        };
+        raw = fsModule.readFileSync(storePath, 'utf8');
     } catch (error) {
-        return {
-            recentProjectPath: '',
-            projects: {},
-        };
+        if (error.code === 'ENOENT') return empty;
+        throw error;
     }
+    if (!raw) return empty;
+
+    let parsed;
+    try {
+        parsed = JSON.parse(raw);
+    } catch (error) {
+        const backupPath = `${storePath}.corrupt-${Date.now()}.bak`;
+        try {
+            // Quarantine once so repeated reads cannot fill the disk with backups.
+            if (fsModule.existsSync(backupPath)) throw new Error('Backup already exists');
+            fsModule.renameSync(storePath, backupPath);
+        } catch (cause) {
+            console.error('[ProjectState] Corrupt JSON, backup failed:', storePath, cause);
+            throw Object.assign(new Error('Project state backup failed', { cause }), {
+                code: 'PROJECT_STATE_BACKUP_FAILED',
+            });
+        }
+        console.error('[ProjectState] Corrupt JSON backed up to', backupPath, error.message);
+        return { ...empty, corruptBackup: backupPath };
+    }
+    return {
+        recentProjectPath: parsed.recentProjectPath || '',
+        projects: parsed.projects && typeof parsed.projects === 'object' ? parsed.projects : {},
+    };
 }
 
 function writeStore(fsModule, storePath, nextState) {
-    ensureStoreDir(storePath);
-    fsModule.writeFileSync(storePath, JSON.stringify(nextState, null, 2), 'utf8');
+    fsModule.mkdirSync(path.dirname(storePath), { recursive: true });
+    const tempPath = `${storePath}.tmp-${process.pid}-${Date.now()}`;
+    const fd = fsModule.openSync(tempPath, 'wx', 0o600);
+    try {
+        try {
+            fsModule.writeFileSync(fd, JSON.stringify(nextState, null, 2), 'utf8');
+            fsModule.fsyncSync?.(fd);
+        } finally {
+            fsModule.closeSync(fd);
+        }
+        fsModule.renameSync(tempPath, storePath);
+    } catch (error) {
+        try {
+            fsModule.unlinkSync(tempPath);
+        } catch (cleanupError) {
+            console.warn('[ProjectState] Temp cleanup failed:', cleanupError.message);
+        }
+        throw error;
+    }
 }
 
-function createProjectStateStore({ app, fsModule = fs, pathModule = path }) {
+function createProjectStateStore({ app, fsModule = fs, pathModule = path, onProjectsChanged }) {
     const storePath = pathModule.join(app.getPath('userData'), STORE_FILE);
 
     function withDirectoryStatus(projectState) {
@@ -58,6 +80,7 @@ function createProjectStateStore({ app, fsModule = fs, pathModule = path }) {
         getAppState() {
             const state = readStore(fsModule, storePath);
             return {
+                ...(state.corruptBackup && { corruptBackup: state.corruptBackup }),
                 recentProjectPath: state.recentProjectPath || '',
                 projects: Object.values(state.projects || {}).map(withDirectoryStatus),
             };
@@ -91,6 +114,7 @@ function createProjectStateStore({ app, fsModule = fs, pathModule = path }) {
                 updatedAt: new Date().toISOString(),
             };
             writeStore(fsModule, storePath, state);
+            onProjectsChanged?.();
             return state.projects[projectPath];
         },
 
@@ -105,6 +129,7 @@ function createProjectStateStore({ app, fsModule = fs, pathModule = path }) {
                 state.recentProjectPath = '';
             }
             writeStore(fsModule, storePath, state);
+            onProjectsChanged?.();
             return { success: true };
         },
 
@@ -114,6 +139,7 @@ function createProjectStateStore({ app, fsModule = fs, pathModule = path }) {
                 storePath,
                 userDataPath: app.getPath('userData'),
                 projectCount: Object.keys(state.projects || {}).length,
+                ...(state.corruptBackup && { corruptBackup: state.corruptBackup }),
                 recentProjectPath: state.recentProjectPath || '',
             };
         },

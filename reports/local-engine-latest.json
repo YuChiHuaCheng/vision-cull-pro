@@ -1,12 +1,19 @@
 {
-  "generatedAt": "2026-05-26T08:34:05.140Z",
+  "generatedAt": "2026-12-15T02:35:13.601Z",
   "fixtureRoot": "/Users/dylanzeng/Desktop/vibe-project/test-photo-set",
   "threshold": 200,
   "summary": {
     "total": 217,
-    "keep": 217,
-    "reject": 0,
-    "needsReview": 183,
+    "keep": 34,
+    "reject": 76,
+    "review": 107,
+    "failed": 0,
+    "percentages": {
+      "keep": 15.67,
+      "review": 49.31,
+      "reject": 35.02,
+      "failed": 0
+    },
     "faces": 291,
     "onnxReady": 217,
     "labels": {
@@ -18,23 +25,27 @@
     "labelOutcomes": {
       "expected_keep": {
         "keep": 6,
-        "reject": 0,
-        "review": 20
+        "reject": 5,
+        "review": 15,
+        "failed": 0
       },
       "unlabeled": {
         "keep": 28,
-        "reject": 0,
-        "review": 150
+        "reject": 67,
+        "review": 83,
+        "failed": 0
       },
       "expected_reject_blur": {
         "keep": 0,
-        "reject": 0,
-        "review": 4
+        "reject": 4,
+        "review": 0,
+        "failed": 0
       },
       "expected_review_exposure": {
         "keep": 0,
         "reject": 0,
-        "review": 9
+        "review": 9,
+        "failed": 0
       }
     },
     "detectors": {
@@ -46,170 +57,154 @@
       "underexposed": 56
     },
     "reasons": {
-      "无人物且全局清晰度不足，建议复核": 74,
+      "无人物且全局严重模糊": 63,
       "未检测到人脸，全局清晰": 32,
-      "检测到 1 张人脸眼部状态不确定，建议人工复核": 11,
-      "人物面部清晰度不足，建议复核": 9,
-      "检测到 3 张人脸眼部状态不确定，建议人工复核": 7,
-      "检测到 2 张人脸眼部状态不确定，建议人工复核": 6,
+      "检测到 1 张人脸眼部状态不确定，建议人工复核": 21,
+      "检测到 3 张人脸眼部状态不确定，建议人工复核": 14,
+      "无人物且全局清晰度不足，建议复核": 11,
+      "检测到 2 张人脸眼部状态不确定，建议人工复核": 11,
+      "所有人脸严重失焦": 11,
+      "检测到 7 张人脸疑似闭眼，建议人工复核": 5,
       "检测到 6 张人脸疑似闭眼，建议人工复核": 4,
-      "检测到 7 张人脸疑似闭眼，建议人工复核": 3,
-      "过曝高光：高光占比 40%，平均亮度 184，建议人工复核": 2,
-      "欠曝/低光：暗部占比 18%，平均亮度 57；人物面部清晰度不足，建议复核": 2,
+      "人物面部清晰度不足，建议复核": 4,
+      "检测到 5 张人脸疑似闭眼，建议人工复核": 3,
+      "过曝高光：高光占比 40%，平均亮度 184，建议人工复核；未检测到人脸，全局清晰": 2,
+      "全部 1 张人脸均高置信度闭眼": 2,
+      "检测到 1 张人脸疑似闭眼，建议人工复核": 2,
       "人物对焦清晰且未闭眼": 2,
-      "欠曝/低光：暗部占比 50%，平均亮度 42，建议人工复核": 2,
-      "欠曝/低光：暗部占比 53%，平均亮度 41，建议人工复核": 1,
-      "过曝高光：高光占比 40%，平均亮度 179；检测到 3 张人脸眼部状态不确定，建议人工复核": 1,
-      "欠曝/低光：暗部占比 42%，平均亮度 49；检测到 1 张人脸眼部状态不确定，建议人工复核": 1,
-      "过曝高光：高光占比 28%，平均亮度 164，建议人工复核": 1,
-      "欠曝/低光：暗部占比 47%，平均亮度 44，建议人工复核": 1,
-      "过曝高光：高光占比 28%，平均亮度 166；检测到 1 张人脸眼部状态不确定，建议人工复核": 1,
-      "欠曝/低光：暗部占比 47%，平均亮度 45；检测到 1 张人脸眼部状态不确定，建议人工复核": 1,
-      "过曝高光：高光占比 35%，平均亮度 176；检测到 1 张人脸疑似闭眼，建议人工复核": 1,
-      "过曝高光：高光占比 33%，平均亮度 176；人物面部清晰度不足，建议复核": 1,
-      "过曝高光：高光占比 62%，平均亮度 202；检测到 1 张人脸疑似闭眼，建议人工复核": 1,
-      "过曝高光：高光占比 38%，平均亮度 179，建议人工复核": 1,
-      "欠曝/低光：暗部占比 47%，平均亮度 46，建议人工复核": 1,
-      "过曝高光：高光占比 37%，平均亮度 178，建议人工复核": 1,
-      "欠曝/低光：暗部占比 47%，平均亮度 45，建议人工复核": 1,
-      "过曝高光：高光占比 45%，平均亮度 196，建议人工复核": 1,
-      "过曝高光：高光占比 40%，平均亮度 179；检测到 1 张人脸眼部状态不确定，建议人工复核": 1,
-      "过曝高光：高光占比 73%，平均亮度 228，建议人工复核": 1,
-      "欠曝/低光：暗部占比 12%，平均亮度 66，建议人工复核": 1,
-      "欠曝/低光：暗部占比 46%，平均亮度 46，建议人工复核": 1,
-      "欠曝/低光：暗部占比 56%，平均亮度 40，建议人工复核": 1,
-      "欠曝/低光：暗部占比 19%，平均亮度 70，建议人工复核": 1,
-      "过曝高光：高光占比 28%，平均亮度 180；检测到 7 张人脸疑似闭眼，建议人工复核": 1,
-      "过曝高光：高光占比 68%，平均亮度 219；检测到 5 张人脸疑似闭眼，建议人工复核": 1,
-      "过曝高光：高光占比 28%，平均亮度 181；检测到 7 张人脸疑似闭眼，建议人工复核": 1,
-      "过曝高光：高光占比 69%，平均亮度 220；检测到 5 张人脸疑似闭眼，建议人工复核": 1,
-      "过曝高光：高光占比 49%，平均亮度 213，建议人工复核": 1,
-      "检测到 1 张人脸疑似闭眼，建议人工复核": 1,
-      "过曝高光：高光占比 30%，平均亮度 158；检测到 1 张人脸疑似闭眼，建议人工复核": 1,
-      "欠曝/低光：暗部占比 53%，平均亮度 37；人物面部清晰度不足，建议复核": 1,
-      "过曝高光：高光占比 36%，平均亮度 170，建议人工复核": 1,
-      "过曝高光：高光占比 36%，平均亮度 180；人物面部清晰度不足，建议复核": 1,
-      "过曝高光：高光占比 44%，平均亮度 191；检测到 3 张人脸眼部状态不确定，建议人工复核": 1,
-      "过曝高光：高光占比 39%，平均亮度 174；检测到 3 张人脸眼部状态不确定，建议人工复核": 1,
-      "过曝高光：高光占比 35%，平均亮度 179；检测到 3 张人脸眼部状态不确定，建议人工复核": 1,
-      "过曝高光：高光占比 69%，平均亮度 223；检测到 3 张人脸眼部状态不确定，建议人工复核": 1,
-      "欠曝/低光：暗部占比 15%，平均亮度 64；检测到 2 张人脸眼部状态不确定，建议人工复核": 1,
-      "欠曝/低光：暗部占比 34%，平均亮度 55；检测到 2 张人脸眼部状态不确定，建议人工复核": 1,
-      "欠曝/低光：暗部占比 52%，平均亮度 41；检测到 1 张人脸眼部状态不确定，建议人工复核": 1,
-      "欠曝/低光：暗部占比 46%，平均亮度 48；检测到 1 张人脸眼部状态不确定，建议人工复核": 1,
-      "欠曝/低光：暗部占比 46%，平均亮度 48；人物面部清晰度不足，建议复核": 1,
-      "过曝高光：高光占比 32%，平均亮度 175，建议人工复核": 1,
-      "过曝高光：高光占比 28%，平均亮度 159，建议人工复核": 1,
-      "过曝高光：高光占比 53%，平均亮度 206，建议人工复核": 1,
-      "欠曝/低光：暗部占比 16%，平均亮度 58，建议人工复核": 1,
-      "欠曝/低光：暗部占比 39%，平均亮度 50，建议人工复核": 1,
-      "欠曝/低光：暗部占比 55%，平均亮度 38，建议人工复核": 1,
-      "欠曝/低光：暗部占比 49%，平均亮度 44，建议人工复核": 1,
-      "过曝高光：高光占比 32%，平均亮度 178；检测到 1 张人脸眼部状态不确定，建议人工复核": 1,
-      "过曝高光：高光占比 28%，平均亮度 163；检测到 1 张人脸眼部状态不确定，建议人工复核": 1,
-      "过曝高光：高光占比 49%，平均亮度 210，建议人工复核": 1,
-      "欠曝/低光：暗部占比 14%，平均亮度 59；检测到 1 张人脸眼部状态不确定，建议人工复核": 1,
-      "欠曝/低光：暗部占比 36%，平均亮度 52，建议人工复核": 1,
-      "欠曝/低光：暗部占比 56%，平均亮度 39，建议人工复核": 1,
-      "欠曝/低光：暗部占比 49%，平均亮度 46，建议人工复核": 1,
-      "过曝高光：高光占比 25%，平均亮度 144；检测到 2 张人脸眼部状态不确定，建议人工复核": 1,
-      "过曝高光：高光占比 39%，平均亮度 179；检测到 3 张人脸眼部状态不确定，建议人工复核": 1,
-      "欠曝/低光：暗部占比 46%，平均亮度 46；检测到 2 张人脸眼部状态不确定，建议人工复核": 1,
-      "过曝高光：高光占比 29%，平均亮度 164，建议人工复核": 1,
-      "过曝高光：高光占比 30%，平均亮度 171；检测到 2 张人脸眼部状态不确定，建议人工复核": 1,
-      "过曝高光：高光占比 38%，平均亮度 178；检测到 3 张人脸眼部状态不确定，建议人工复核": 1,
-      "欠曝/低光：暗部占比 46%，平均亮度 46；检测到 1 张人脸眼部状态不确定，建议人工复核": 1,
-      "欠曝/低光：暗部占比 54%，平均亮度 41，建议人工复核": 1,
-      "检测到 5 张人脸疑似闭眼，建议人工复核": 1
+      "欠曝/低光：暗部占比 50%，平均亮度 42，建议人工复核；未检测到人脸，全局清晰": 2,
+      "欠曝/低光：暗部占比 53%，平均亮度 41，建议人工复核；未检测到人脸，全局清晰": 1,
+      "过曝高光：高光占比 28%，平均亮度 164，建议人工复核；未检测到人脸，全局清晰": 1,
+      "欠曝/低光：暗部占比 47%，平均亮度 44，建议人工复核；未检测到人脸，全局清晰": 1,
+      "过曝高光：高光占比 38%，平均亮度 179，建议人工复核；未检测到人脸，全局清晰": 1,
+      "欠曝/低光：暗部占比 47%，平均亮度 46，建议人工复核；未检测到人脸，全局清晰": 1,
+      "过曝高光：高光占比 37%，平均亮度 178，建议人工复核；未检测到人脸，全局清晰": 1,
+      "欠曝/低光：暗部占比 47%，平均亮度 45，建议人工复核；未检测到人脸，全局清晰": 1,
+      "过曝高光：高光占比 45%，平均亮度 196，建议人工复核；未检测到人脸，全局清晰": 1,
+      "过曝高光：高光占比 73%，平均亮度 228，建议人工复核；未检测到人脸，全局清晰": 1,
+      "欠曝/低光：暗部占比 12%，平均亮度 66，建议人工复核；未检测到人脸，全局清晰": 1,
+      "欠曝/低光：暗部占比 46%，平均亮度 46，建议人工复核；未检测到人脸，全局清晰": 1,
+      "欠曝/低光：暗部占比 56%，平均亮度 40，建议人工复核；未检测到人脸，全局清晰": 1,
+      "欠曝/低光：暗部占比 19%，平均亮度 70，建议人工复核；未检测到人脸，全局清晰": 1,
+      "过曝高光：高光占比 49%，平均亮度 213，建议人工复核；未检测到人脸，全局清晰": 1,
+      "过曝高光：高光占比 36%，平均亮度 170，建议人工复核；未检测到人脸，全局清晰": 1,
+      "过曝高光：高光占比 32%，平均亮度 175，建议人工复核；未检测到人脸，全局清晰": 1,
+      "过曝高光：高光占比 28%，平均亮度 159，建议人工复核；未检测到人脸，全局清晰": 1,
+      "过曝高光：高光占比 53%，平均亮度 206，建议人工复核；未检测到人脸，全局清晰": 1,
+      "欠曝/低光：暗部占比 16%，平均亮度 58，建议人工复核；未检测到人脸，全局清晰": 1,
+      "欠曝/低光：暗部占比 39%，平均亮度 50，建议人工复核；未检测到人脸，全局清晰": 1,
+      "欠曝/低光：暗部占比 55%，平均亮度 38，建议人工复核；未检测到人脸，全局清晰": 1,
+      "欠曝/低光：暗部占比 49%，平均亮度 44，建议人工复核；未检测到人脸，全局清晰": 1,
+      "过曝高光：高光占比 49%，平均亮度 210，建议人工复核；未检测到人脸，全局清晰": 1,
+      "欠曝/低光：暗部占比 36%，平均亮度 52，建议人工复核；未检测到人脸，全局清晰": 1,
+      "欠曝/低光：暗部占比 56%，平均亮度 39，建议人工复核；未检测到人脸，全局清晰": 1,
+      "欠曝/低光：暗部占比 49%，平均亮度 46，建议人工复核；未检测到人脸，全局清晰": 1,
+      "过曝高光：高光占比 29%，平均亮度 164，建议人工复核；未检测到人脸，全局清晰": 1,
+      "欠曝/低光：暗部占比 54%，平均亮度 41，建议人工复核；未检测到人脸，全局清晰": 1
     },
-    "issueCount": 24,
-    "falseRejectCount": 0
+    "issueCount": 20,
+    "falseRejectCount": 5
   },
-  "falseRejects": [],
-  "issues": [
-    {
-      "file": "event_burst/IMG_0003_wedding_blurry.jpg",
-      "label": "expected_reject_blur",
-      "expected": "reject",
-      "outcome": "review",
-      "issue": true,
-      "keep": true,
-      "needsReview": true,
-      "faceCount": 0,
-      "detector": "yunet",
-      "onnxReady": true,
-      "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 2 < 200.0)"
-    },
-    {
-      "file": "more_problem_frames/MORE_001_Beach_wedding_photograph_of_a_Turkish_couple_blurry.jpg",
-      "label": "expected_reject_blur",
-      "expected": "reject",
-      "outcome": "review",
-      "issue": true,
-      "keep": true,
-      "needsReview": true,
-      "faceCount": 0,
-      "detector": "yunet",
-      "onnxReady": true,
-      "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 2 < 200.0)"
-    },
-    {
-      "file": "more_problem_frames/MORE_002_Building_Seestra_e_Afrikanische_Stra_e_Berlin_Wedding_1v2_blurry.jpg",
-      "label": "expected_reject_blur",
-      "expected": "reject",
-      "outcome": "review",
-      "issue": true,
-      "keep": true,
-      "needsReview": true,
-      "faceCount": 0,
-      "detector": "yunet",
-      "onnxReady": true,
-      "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 5 < 200.0)"
-    },
-    {
-      "file": "more_problem_frames/MORE_003_Building_Seestra_e_Afrikanische_Stra_e_Berlin_Wedding_2v2_blurry.jpg",
-      "label": "expected_reject_blur",
-      "expected": "reject",
-      "outcome": "review",
-      "issue": true,
-      "keep": true,
-      "needsReview": true,
-      "faceCount": 0,
-      "detector": "yunet",
-      "onnxReady": true,
-      "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 5 < 200.0)"
-    },
+  "falseRejects": [
     {
       "file": "portraits/IMG_0101_portrait_keep.jpg",
       "label": "expected_keep",
       "expected": "keep",
-      "outcome": "review",
+      "outcome": "reject",
       "issue": true,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 1,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 35%，平均亮度 176；检测到 1 张人脸疑似闭眼，建议人工复核"
+      "reason": "全部 1 张人脸均高置信度闭眼"
     },
     {
       "file": "stress_160_batch/burst_03/STRESS_03_01_keep.jpg",
       "label": "expected_keep",
       "expected": "keep",
-      "outcome": "review",
+      "outcome": "reject",
       "issue": true,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 3 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.8)"
+    },
+    {
+      "file": "stress_160_batch/burst_12/STRESS_12_01_keep.jpg",
+      "label": "expected_keep",
+      "expected": "keep",
+      "outcome": "reject",
+      "issue": true,
+      "keep": false,
+      "needsReview": false,
+      "faceCount": 0,
+      "detector": "yunet",
+      "onnxReady": true,
+      "exposure": "normal",
+      "reason": "无人物且全局严重模糊 (全局方差: 3.5)"
+    },
+    {
+      "file": "stress_160_batch/burst_15/STRESS_15_01_keep.jpg",
+      "label": "expected_keep",
+      "expected": "keep",
+      "outcome": "reject",
+      "issue": true,
+      "keep": false,
+      "needsReview": false,
+      "faceCount": 0,
+      "detector": "yunet",
+      "onnxReady": true,
+      "exposure": "normal",
+      "reason": "无人物且全局严重模糊 (全局方差: 8.7)"
+    },
+    {
+      "file": "stress_160_batch/burst_18/STRESS_18_01_keep.jpg",
+      "label": "expected_keep",
+      "expected": "keep",
+      "outcome": "reject",
+      "issue": true,
+      "keep": false,
+      "needsReview": false,
+      "faceCount": 0,
+      "detector": "yunet",
+      "onnxReady": true,
+      "exposure": "normal",
+      "reason": "无人物且全局严重模糊 (全局方差: 8.2)"
+    }
+  ],
+  "issues": [
+    {
+      "file": "portraits/IMG_0101_portrait_keep.jpg",
+      "label": "expected_keep",
+      "expected": "keep",
+      "outcome": "reject",
+      "issue": true,
+      "keep": false,
+      "needsReview": false,
+      "faceCount": 1,
+      "detector": "yunet",
+      "onnxReady": true,
+      "exposure": "overexposed",
+      "reason": "全部 1 张人脸均高置信度闭眼"
+    },
+    {
+      "file": "stress_160_batch/burst_03/STRESS_03_01_keep.jpg",
+      "label": "expected_keep",
+      "expected": "keep",
+      "outcome": "reject",
+      "issue": true,
+      "keep": false,
+      "needsReview": false,
+      "faceCount": 0,
+      "detector": "yunet",
+      "onnxReady": true,
+      "exposure": "normal",
+      "reason": "无人物且全局严重模糊 (全局方差: 2.8)"
     },
     {
       "file": "stress_160_batch/burst_04/STRESS_04_01_keep.jpg",
@@ -217,13 +212,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 45%，平均亮度 196，建议人工复核"
+      "reason": "过曝高光：高光占比 45%，平均亮度 196，建议人工复核；未检测到人脸，全局清晰 (全局方差: 6827.1)"
     },
     {
       "file": "stress_160_batch/burst_05/STRESS_05_01_keep.jpg",
@@ -231,13 +226,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 46%，平均亮度 46，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 46%，平均亮度 46，建议人工复核；未检测到人脸，全局清晰 (全局方差: 252.8)"
     },
     {
       "file": "stress_160_batch/burst_06/STRESS_06_01_keep.jpg",
@@ -245,13 +240,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 10,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 28%，平均亮度 180；检测到 7 张人脸疑似闭眼，建议人工复核"
+      "reason": "检测到 7 张人脸疑似闭眼，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_07/STRESS_07_01_keep.jpg",
@@ -259,13 +254,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 10,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 28%，平均亮度 181；检测到 7 张人脸疑似闭眼，建议人工复核"
+      "reason": "检测到 7 张人脸疑似闭眼，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_09/STRESS_09_01_keep.jpg",
@@ -273,13 +268,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 155 < 200.0)"
+      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 155.3)"
     },
     {
       "file": "stress_160_batch/burst_10/STRESS_10_01_keep.jpg",
@@ -287,7 +282,7 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
@@ -299,15 +294,15 @@
       "file": "stress_160_batch/burst_12/STRESS_12_01_keep.jpg",
       "label": "expected_keep",
       "expected": "keep",
-      "outcome": "review",
+      "outcome": "reject",
       "issue": true,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 4 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 3.5)"
     },
     {
       "file": "stress_160_batch/burst_13/STRESS_13_01_keep.jpg",
@@ -315,13 +310,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 3,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 44%，平均亮度 191；检测到 3 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 3 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_14/STRESS_14_01_keep.jpg",
@@ -329,27 +324,27 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 34%，平均亮度 55；检测到 2 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 2 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_15/STRESS_15_01_keep.jpg",
       "label": "expected_keep",
       "expected": "keep",
-      "outcome": "review",
+      "outcome": "reject",
       "issue": true,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 9 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 8.7)"
     },
     {
       "file": "stress_160_batch/burst_16/STRESS_16_01_keep.jpg",
@@ -357,13 +352,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 32%，平均亮度 175，建议人工复核"
+      "reason": "过曝高光：高光占比 32%，平均亮度 175，建议人工复核；未检测到人脸，全局清晰 (全局方差: 4460.9)"
     },
     {
       "file": "stress_160_batch/burst_17/STRESS_17_01_keep.jpg",
@@ -371,27 +366,27 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 39%，平均亮度 50，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 39%，平均亮度 50，建议人工复核；未检测到人脸，全局清晰 (全局方差: 595.2)"
     },
     {
       "file": "stress_160_batch/burst_18/STRESS_18_01_keep.jpg",
       "label": "expected_keep",
       "expected": "keep",
-      "outcome": "review",
+      "outcome": "reject",
       "issue": true,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 8 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 8.2)"
     },
     {
       "file": "stress_160_batch/burst_19/STRESS_19_01_keep.jpg",
@@ -399,13 +394,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 32%，平均亮度 178；检测到 1 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 1 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_20/STRESS_20_01_keep.jpg",
@@ -413,13 +408,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 36%，平均亮度 52，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 36%，平均亮度 52，建议人工复核；未检测到人脸，全局清晰 (全局方差: 870.0)"
     },
     {
       "file": "stress_160_batch/burst_21/STRESS_21_01_keep.jpg",
@@ -427,13 +422,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 25%，平均亮度 144；检测到 2 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 2 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_23/STRESS_23_01_keep.jpg",
@@ -441,7 +436,7 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
@@ -455,7 +450,7 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
@@ -477,7 +472,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 2466)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 2465.6)"
     },
     {
       "file": "event_burst/IMG_0002_wedding_similar.jpg",
@@ -491,21 +486,21 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 1939)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 1939.0)"
     },
     {
       "file": "event_burst/IMG_0003_wedding_blurry.jpg",
       "label": "expected_reject_blur",
       "expected": "reject",
-      "outcome": "review",
-      "issue": true,
-      "keep": true,
-      "needsReview": true,
+      "outcome": "reject",
+      "issue": false,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 2 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.0)"
     },
     {
       "file": "event_burst/IMG_0004_wedding_overexposed.jpg",
@@ -513,13 +508,13 @@
       "expected": "review",
       "outcome": "review",
       "issue": false,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 40%，平均亮度 184，建议人工复核"
+      "reason": "过曝高光：高光占比 40%，平均亮度 184，建议人工复核；未检测到人脸，全局清晰 (全局方差: 7184.0)"
     },
     {
       "file": "event_burst/IMG_0005_wedding_underexposed.jpg",
@@ -527,13 +522,13 @@
       "expected": "review",
       "outcome": "review",
       "issue": false,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 53%，平均亮度 41，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 53%，平均亮度 41，建议人工复核；未检测到人脸，全局清晰 (全局方差: 227.9)"
     },
     {
       "file": "event_burst/IMG_0006_event_crowd.jpg",
@@ -541,7 +536,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 10,
       "detector": "yunet",
@@ -555,7 +550,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 10,
       "detector": "yunet",
@@ -575,7 +570,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 854)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 854.2)"
     },
     {
       "file": "landscape_animal/IMG_0202_landscape_dark.jpg",
@@ -583,13 +578,13 @@
       "expected": "review",
       "outcome": "review",
       "issue": false,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 161 < 200.0)"
+      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 161.0)"
     },
     {
       "file": "landscape_animal/IMG_0301_dog.jpg",
@@ -597,13 +592,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "人物面部清晰度不足，建议复核 (人脸方差: 147 < 200.0)"
+      "reason": "人物面部清晰度不足，建议复核 (人脸方差: 147.3 < 200.0)"
     },
     {
       "file": "landscape_animal/IMG_0401_city.jpg",
@@ -617,21 +612,21 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 532)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 532.1)"
     },
     {
       "file": "more_problem_frames/MORE_001_Beach_wedding_photograph_of_a_Turkish_couple_blurry.jpg",
       "label": "expected_reject_blur",
       "expected": "reject",
-      "outcome": "review",
-      "issue": true,
-      "keep": true,
-      "needsReview": true,
+      "outcome": "reject",
+      "issue": false,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 2 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.4)"
     },
     {
       "file": "more_problem_frames/MORE_001_Beach_wedding_photograph_of_a_Turkish_couple_overexposed.jpg",
@@ -639,13 +634,13 @@
       "expected": "review",
       "outcome": "review",
       "issue": false,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 3,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 40%，平均亮度 179；检测到 3 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 3 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "more_problem_frames/MORE_001_Beach_wedding_photograph_of_a_Turkish_couple_underexposed.jpg",
@@ -653,27 +648,27 @@
       "expected": "review",
       "outcome": "review",
       "issue": false,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 42%，平均亮度 49；检测到 1 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 1 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "more_problem_frames/MORE_002_Building_Seestra_e_Afrikanische_Stra_e_Berlin_Wedding_1v2_blurry.jpg",
       "label": "expected_reject_blur",
       "expected": "reject",
-      "outcome": "review",
-      "issue": true,
-      "keep": true,
-      "needsReview": true,
+      "outcome": "reject",
+      "issue": false,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 5 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 4.8)"
     },
     {
       "file": "more_problem_frames/MORE_002_Building_Seestra_e_Afrikanische_Stra_e_Berlin_Wedding_1v2_overexposed.jpg",
@@ -681,13 +676,13 @@
       "expected": "review",
       "outcome": "review",
       "issue": false,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 28%，平均亮度 164，建议人工复核"
+      "reason": "过曝高光：高光占比 28%，平均亮度 164，建议人工复核；未检测到人脸，全局清晰 (全局方差: 5384.7)"
     },
     {
       "file": "more_problem_frames/MORE_002_Building_Seestra_e_Afrikanische_Stra_e_Berlin_Wedding_1v2_underexposed.jpg",
@@ -695,27 +690,27 @@
       "expected": "review",
       "outcome": "review",
       "issue": false,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 47%，平均亮度 44，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 47%，平均亮度 44，建议人工复核；未检测到人脸，全局清晰 (全局方差: 485.1)"
     },
     {
       "file": "more_problem_frames/MORE_003_Building_Seestra_e_Afrikanische_Stra_e_Berlin_Wedding_2v2_blurry.jpg",
       "label": "expected_reject_blur",
       "expected": "reject",
-      "outcome": "review",
-      "issue": true,
-      "keep": true,
-      "needsReview": true,
+      "outcome": "reject",
+      "issue": false,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 5 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 4.6)"
     },
     {
       "file": "more_problem_frames/MORE_003_Building_Seestra_e_Afrikanische_Stra_e_Berlin_Wedding_2v2_overexposed.jpg",
@@ -723,13 +718,13 @@
       "expected": "review",
       "outcome": "review",
       "issue": false,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 28%，平均亮度 166；检测到 1 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 1 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "more_problem_frames/MORE_003_Building_Seestra_e_Afrikanische_Stra_e_Berlin_Wedding_2v2_underexposed.jpg",
@@ -737,13 +732,13 @@
       "expected": "review",
       "outcome": "review",
       "issue": false,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 47%，平均亮度 45；检测到 1 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 1 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "more_raw_jpg_pair/MORE_RAW_001.JPG",
@@ -751,7 +746,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
@@ -771,7 +766,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 3343)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 3343.3)"
     },
     {
       "file": "more_raw_jpg_pair/MORE_RAW_003.JPG",
@@ -779,7 +774,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
@@ -793,7 +788,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 3,
       "detector": "yunet",
@@ -807,7 +802,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 3,
       "detector": "yunet",
@@ -827,7 +822,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 2769)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 2768.9)"
     },
     {
       "file": "more_similar_bursts/MORE_002_Building_Seestra_e_Afrikanische_Stra_e_Berlin_Wedding_1v2_similar_B.jpg",
@@ -841,7 +836,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 2727)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 2727.1)"
     },
     {
       "file": "more_similar_bursts/MORE_003_Building_Seestra_e_Afrikanische_Stra_e_Berlin_Wedding_2v2_similar_A.jpg",
@@ -849,7 +844,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
@@ -863,7 +858,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
@@ -877,7 +872,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
@@ -897,7 +892,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 3344)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 3344.2)"
     },
     {
       "file": "more_sources/MORE_003_Building_Seestra_e_Afrikanische_Stra_e_Berlin_Wedding_2v2.jpg",
@@ -905,7 +900,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
@@ -917,43 +912,43 @@
       "file": "portraits/IMG_0101_portrait_keep.jpg",
       "label": "expected_keep",
       "expected": "keep",
-      "outcome": "review",
+      "outcome": "reject",
       "issue": true,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 1,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 35%，平均亮度 176；检测到 1 张人脸疑似闭眼，建议人工复核"
+      "reason": "全部 1 张人脸均高置信度闭眼"
     },
     {
       "file": "portraits/IMG_0102_portrait_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 1,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 33%，平均亮度 176；人物面部清晰度不足，建议复核 (人脸方差: 9 < 200.0)"
+      "reason": "所有人脸严重失焦 (最大人脸方差: 8.8)"
     },
     {
       "file": "portraits/IMG_0103_portrait_png.png",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 1,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 62%，平均亮度 202；检测到 1 张人脸疑似闭眼，建议人工复核"
+      "reason": "全部 1 张人脸均高置信度闭眼"
     },
     {
       "file": "raw_jpg_pair/IMG_9001.JPG",
@@ -967,7 +962,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 532)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 532.1)"
     },
     {
       "file": "raw_jpg_pair/IMG_9002.JPG",
@@ -981,7 +976,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 431)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 431.4)"
     },
     {
       "file": "stress_160_batch/burst_01/STRESS_01_01_keep.jpg",
@@ -995,7 +990,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 2649)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 2648.5)"
     },
     {
       "file": "stress_160_batch/burst_01/STRESS_01_02_similar.jpg",
@@ -1009,7 +1004,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 1459)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 1459.3)"
     },
     {
       "file": "stress_160_batch/burst_01/STRESS_01_03_similar.jpg",
@@ -1023,35 +1018,35 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 2670)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 2670.4)"
     },
     {
       "file": "stress_160_batch/burst_01/STRESS_01_04_contrast.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 49 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 48.7)"
     },
     {
       "file": "stress_160_batch/burst_01/STRESS_01_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 3 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.7)"
     },
     {
       "file": "stress_160_batch/burst_01/STRESS_01_06_over.jpg",
@@ -1059,13 +1054,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 38%，平均亮度 179，建议人工复核"
+      "reason": "过曝高光：高光占比 38%，平均亮度 179，建议人工复核；未检测到人脸，全局清晰 (全局方差: 5161.4)"
     },
     {
       "file": "stress_160_batch/burst_01/STRESS_01_07_under.jpg",
@@ -1073,13 +1068,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 47%，平均亮度 46，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 47%，平均亮度 46，建议人工复核；未检测到人脸，全局清晰 (全局方差: 232.5)"
     },
     {
       "file": "stress_160_batch/burst_02/STRESS_02_01_keep.jpg",
@@ -1093,7 +1088,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 2501)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 2500.5)"
     },
     {
       "file": "stress_160_batch/burst_02/STRESS_02_02_similar.jpg",
@@ -1107,7 +1102,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 1382)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 1381.7)"
     },
     {
       "file": "stress_160_batch/burst_02/STRESS_02_03_similar.jpg",
@@ -1121,35 +1116,35 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 2510)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 2510.3)"
     },
     {
       "file": "stress_160_batch/burst_02/STRESS_02_04_contrast.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 51 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 51.4)"
     },
     {
       "file": "stress_160_batch/burst_02/STRESS_02_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 3 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.8)"
     },
     {
       "file": "stress_160_batch/burst_02/STRESS_02_06_over.jpg",
@@ -1157,13 +1152,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 37%，平均亮度 178，建议人工复核"
+      "reason": "过曝高光：高光占比 37%，平均亮度 178，建议人工复核；未检测到人脸，全局清晰 (全局方差: 4808.8)"
     },
     {
       "file": "stress_160_batch/burst_02/STRESS_02_07_under.jpg",
@@ -1171,111 +1166,111 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 47%，平均亮度 45，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 47%，平均亮度 45，建议人工复核；未检测到人脸，全局清晰 (全局方差: 227.7)"
     },
     {
       "file": "stress_160_batch/burst_03/STRESS_03_01_keep.jpg",
       "label": "expected_keep",
       "expected": "keep",
-      "outcome": "review",
+      "outcome": "reject",
       "issue": true,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 3 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.8)"
     },
     {
       "file": "stress_160_batch/burst_03/STRESS_03_02_similar.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 2 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.4)"
     },
     {
       "file": "stress_160_batch/burst_03/STRESS_03_03_similar.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 3 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 3.0)"
     },
     {
       "file": "stress_160_batch/burst_03/STRESS_03_04_contrast.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 3 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.5)"
     },
     {
       "file": "stress_160_batch/burst_03/STRESS_03_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 2 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.0)"
     },
     {
       "file": "stress_160_batch/burst_03/STRESS_03_06_over.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 4 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 3.9)"
     },
     {
       "file": "stress_160_batch/burst_03/STRESS_03_07_under.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 1 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 1.3)"
     },
     {
       "file": "stress_160_batch/burst_04/STRESS_04_01_keep.jpg",
@@ -1283,13 +1278,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 45%，平均亮度 196，建议人工复核"
+      "reason": "过曝高光：高光占比 45%，平均亮度 196，建议人工复核；未检测到人脸，全局清晰 (全局方差: 6827.1)"
     },
     {
       "file": "stress_160_batch/burst_04/STRESS_04_02_similar.jpg",
@@ -1303,7 +1298,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 4147)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 4147.2)"
     },
     {
       "file": "stress_160_batch/burst_04/STRESS_04_03_similar.jpg",
@@ -1311,13 +1306,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 40%，平均亮度 179；检测到 1 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 1 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_04/STRESS_04_04_contrast.jpg",
@@ -1325,27 +1320,27 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 122 < 200.0)"
+      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 122.0)"
     },
     {
       "file": "stress_160_batch/burst_04/STRESS_04_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 4 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 3.5)"
     },
     {
       "file": "stress_160_batch/burst_04/STRESS_04_06_over.jpg",
@@ -1353,13 +1348,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 73%，平均亮度 228，建议人工复核"
+      "reason": "过曝高光：高光占比 73%，平均亮度 228，建议人工复核；未检测到人脸，全局清晰 (全局方差: 6826.1)"
     },
     {
       "file": "stress_160_batch/burst_04/STRESS_04_07_under.jpg",
@@ -1367,13 +1362,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 12%，平均亮度 66，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 12%，平均亮度 66，建议人工复核；未检测到人脸，全局清晰 (全局方差: 723.3)"
     },
     {
       "file": "stress_160_batch/burst_05/STRESS_05_01_keep.jpg",
@@ -1381,13 +1376,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 46%，平均亮度 46，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 46%，平均亮度 46，建议人工复核；未检测到人脸，全局清晰 (全局方差: 252.8)"
     },
     {
       "file": "stress_160_batch/burst_05/STRESS_05_02_similar.jpg",
@@ -1395,13 +1390,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 131 < 200.0)"
+      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 131.0)"
     },
     {
       "file": "stress_160_batch/burst_05/STRESS_05_03_similar.jpg",
@@ -1409,41 +1404,41 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 56%，平均亮度 40，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 56%，平均亮度 40，建议人工复核；未检测到人脸，全局清晰 (全局方差: 254.2)"
     },
     {
       "file": "stress_160_batch/burst_05/STRESS_05_04_contrast.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 9 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 9.3)"
     },
     {
       "file": "stress_160_batch/burst_05/STRESS_05_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 1 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 1.5)"
     },
     {
       "file": "stress_160_batch/burst_05/STRESS_05_06_over.jpg",
@@ -1451,27 +1446,27 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 19%，平均亮度 70，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 19%，平均亮度 70，建议人工复核；未检测到人脸，全局清晰 (全局方差: 578.4)"
     },
     {
       "file": "stress_160_batch/burst_05/STRESS_05_07_under.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 18 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 17.8)"
     },
     {
       "file": "stress_160_batch/burst_06/STRESS_06_01_keep.jpg",
@@ -1479,13 +1474,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 10,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 28%，平均亮度 180；检测到 7 张人脸疑似闭眼，建议人工复核"
+      "reason": "检测到 7 张人脸疑似闭眼，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_06/STRESS_06_02_similar.jpg",
@@ -1493,7 +1488,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 10,
       "detector": "yunet",
@@ -1507,7 +1502,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 10,
       "detector": "yunet",
@@ -1519,29 +1514,29 @@
       "file": "stress_160_batch/burst_06/STRESS_06_04_contrast.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 10,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "人物面部清晰度不足，建议复核 (人脸方差: 39 < 200.0)"
+      "reason": "所有人脸严重失焦 (最大人脸方差: 39.3)"
     },
     {
       "file": "stress_160_batch/burst_06/STRESS_06_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 10,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "人物面部清晰度不足，建议复核 (人脸方差: 8 < 200.0)"
+      "reason": "所有人脸严重失焦 (最大人脸方差: 7.6)"
     },
     {
       "file": "stress_160_batch/burst_06/STRESS_06_06_over.jpg",
@@ -1549,27 +1544,27 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 10,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 68%，平均亮度 219；检测到 5 张人脸疑似闭眼，建议人工复核"
+      "reason": "检测到 5 张人脸疑似闭眼，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_06/STRESS_06_07_under.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 10,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 18%，平均亮度 57；人物面部清晰度不足，建议复核 (人脸方差: 81 < 200.0)"
+      "reason": "所有人脸严重失焦 (最大人脸方差: 81.4)"
     },
     {
       "file": "stress_160_batch/burst_07/STRESS_07_01_keep.jpg",
@@ -1577,13 +1572,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 10,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 28%，平均亮度 181；检测到 7 张人脸疑似闭眼，建议人工复核"
+      "reason": "检测到 7 张人脸疑似闭眼，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_07/STRESS_07_02_similar.jpg",
@@ -1591,7 +1586,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 10,
       "detector": "yunet",
@@ -1605,7 +1600,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 10,
       "detector": "yunet",
@@ -1617,29 +1612,29 @@
       "file": "stress_160_batch/burst_07/STRESS_07_04_contrast.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 10,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "人物面部清晰度不足，建议复核 (人脸方差: 38 < 200.0)"
+      "reason": "所有人脸严重失焦 (最大人脸方差: 37.8)"
     },
     {
       "file": "stress_160_batch/burst_07/STRESS_07_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 10,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "人物面部清晰度不足，建议复核 (人脸方差: 8 < 200.0)"
+      "reason": "所有人脸严重失焦 (最大人脸方差: 8.4)"
     },
     {
       "file": "stress_160_batch/burst_07/STRESS_07_06_over.jpg",
@@ -1647,27 +1642,27 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 10,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 69%，平均亮度 220；检测到 5 张人脸疑似闭眼，建议人工复核"
+      "reason": "检测到 5 张人脸疑似闭眼，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_07/STRESS_07_07_under.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 10,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 18%，平均亮度 57；人物面部清晰度不足，建议复核 (人脸方差: 79 < 200.0)"
+      "reason": "所有人脸严重失焦 (最大人脸方差: 79.5)"
     },
     {
       "file": "stress_160_batch/burst_08/STRESS_08_01_keep.jpg",
@@ -1681,7 +1676,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 646)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 645.6)"
     },
     {
       "file": "stress_160_batch/burst_08/STRESS_08_02_similar.jpg",
@@ -1695,7 +1690,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 433)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 433.1)"
     },
     {
       "file": "stress_160_batch/burst_08/STRESS_08_03_similar.jpg",
@@ -1709,35 +1704,35 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 747)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 747.0)"
     },
     {
       "file": "stress_160_batch/burst_08/STRESS_08_04_contrast.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 14 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 14.5)"
     },
     {
       "file": "stress_160_batch/burst_08/STRESS_08_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 2 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.4)"
     },
     {
       "file": "stress_160_batch/burst_08/STRESS_08_06_over.jpg",
@@ -1745,27 +1740,27 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 49%，平均亮度 213，建议人工复核"
+      "reason": "过曝高光：高光占比 49%，平均亮度 213，建议人工复核；未检测到人脸，全局清晰 (全局方差: 548.1)"
     },
     {
       "file": "stress_160_batch/burst_08/STRESS_08_07_under.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 62 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 62.3)"
     },
     {
       "file": "stress_160_batch/burst_09/STRESS_09_01_keep.jpg",
@@ -1773,13 +1768,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 155 < 200.0)"
+      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 155.3)"
     },
     {
       "file": "stress_160_batch/burst_09/STRESS_09_02_similar.jpg",
@@ -1787,13 +1782,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 78 < 200.0)"
+      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 77.9)"
     },
     {
       "file": "stress_160_batch/burst_09/STRESS_09_03_similar.jpg",
@@ -1801,41 +1796,41 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 158 < 200.0)"
+      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 157.8)"
     },
     {
       "file": "stress_160_batch/burst_09/STRESS_09_04_contrast.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 5 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 5.4)"
     },
     {
       "file": "stress_160_batch/burst_09/STRESS_09_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 1 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 1.5)"
     },
     {
       "file": "stress_160_batch/burst_09/STRESS_09_06_over.jpg",
@@ -1849,21 +1844,21 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 348)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 348.4)"
     },
     {
       "file": "stress_160_batch/burst_09/STRESS_09_07_under.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 10 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 10.1)"
     },
     {
       "file": "stress_160_batch/burst_10/STRESS_10_01_keep.jpg",
@@ -1871,7 +1866,7 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
@@ -1885,13 +1880,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "人物面部清晰度不足，建议复核 (人脸方差: 134 < 200.0)"
+      "reason": "人物面部清晰度不足，建议复核 (人脸方差: 133.8 < 200.0)"
     },
     {
       "file": "stress_160_batch/burst_10/STRESS_10_03_similar.jpg",
@@ -1911,29 +1906,29 @@
       "file": "stress_160_batch/burst_10/STRESS_10_04_contrast.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 2,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "人物面部清晰度不足，建议复核 (人脸方差: 36 < 200.0)"
+      "reason": "所有人脸严重失焦 (最大人脸方差: 35.8)"
     },
     {
       "file": "stress_160_batch/burst_10/STRESS_10_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 2,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "人物面部清晰度不足，建议复核 (人脸方差: 7 < 200.0)"
+      "reason": "所有人脸严重失焦 (最大人脸方差: 7.0)"
     },
     {
       "file": "stress_160_batch/burst_10/STRESS_10_06_over.jpg",
@@ -1941,27 +1936,27 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 30%，平均亮度 158；检测到 1 张人脸疑似闭眼，建议人工复核"
+      "reason": "检测到 1 张人脸疑似闭眼，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_10/STRESS_10_07_under.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 2,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 53%，平均亮度 37；人物面部清晰度不足，建议复核 (人脸方差: 26 < 200.0)"
+      "reason": "所有人脸严重失焦 (最大人脸方差: 25.6)"
     },
     {
       "file": "stress_160_batch/burst_11/STRESS_11_01_keep.jpg",
@@ -1975,7 +1970,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 615)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 614.6)"
     },
     {
       "file": "stress_160_batch/burst_11/STRESS_11_02_similar.jpg",
@@ -1989,7 +1984,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 333)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 332.7)"
     },
     {
       "file": "stress_160_batch/burst_11/STRESS_11_03_similar.jpg",
@@ -2003,35 +1998,35 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 625)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 624.8)"
     },
     {
       "file": "stress_160_batch/burst_11/STRESS_11_04_contrast.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 26 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 26.1)"
     },
     {
       "file": "stress_160_batch/burst_11/STRESS_11_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 3 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.8)"
     },
     {
       "file": "stress_160_batch/burst_11/STRESS_11_06_over.jpg",
@@ -2039,97 +2034,97 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 36%，平均亮度 170，建议人工复核"
+      "reason": "过曝高光：高光占比 36%，平均亮度 170，建议人工复核；未检测到人脸，全局清晰 (全局方差: 1156.5)"
     },
     {
       "file": "stress_160_batch/burst_11/STRESS_11_07_under.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 56 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 56.2)"
     },
     {
       "file": "stress_160_batch/burst_12/STRESS_12_01_keep.jpg",
       "label": "expected_keep",
       "expected": "keep",
-      "outcome": "review",
+      "outcome": "reject",
       "issue": true,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 4 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 3.5)"
     },
     {
       "file": "stress_160_batch/burst_12/STRESS_12_02_similar.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 3 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.8)"
     },
     {
       "file": "stress_160_batch/burst_12/STRESS_12_03_similar.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 4 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 3.6)"
     },
     {
       "file": "stress_160_batch/burst_12/STRESS_12_04_contrast.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 3 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 3.0)"
     },
     {
       "file": "stress_160_batch/burst_12/STRESS_12_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 2 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.1)"
     },
     {
       "file": "stress_160_batch/burst_12/STRESS_12_06_over.jpg",
@@ -2137,27 +2132,27 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 36%，平均亮度 180；人物面部清晰度不足，建议复核 (人脸方差: 187 < 200.0)"
+      "reason": "人物面部清晰度不足，建议复核 (人脸方差: 186.6 < 200.0)"
     },
     {
       "file": "stress_160_batch/burst_12/STRESS_12_07_under.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 2 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 1.5)"
     },
     {
       "file": "stress_160_batch/burst_13/STRESS_13_01_keep.jpg",
@@ -2165,13 +2160,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 3,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 44%，平均亮度 191；检测到 3 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 3 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_13/STRESS_13_02_similar.jpg",
@@ -2179,7 +2174,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 3,
       "detector": "yunet",
@@ -2193,13 +2188,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 3,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 39%，平均亮度 174；检测到 3 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 3 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_13/STRESS_13_04_contrast.jpg",
@@ -2207,27 +2202,27 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 3,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 35%，平均亮度 179；检测到 3 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 3 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_13/STRESS_13_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 3 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 3.4)"
     },
     {
       "file": "stress_160_batch/burst_13/STRESS_13_06_over.jpg",
@@ -2235,13 +2230,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 3,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 69%，平均亮度 223；检测到 3 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 3 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_13/STRESS_13_07_under.jpg",
@@ -2249,13 +2244,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 15%，平均亮度 64；检测到 2 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 2 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_14/STRESS_14_01_keep.jpg",
@@ -2263,13 +2258,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 34%，平均亮度 55；检测到 2 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 2 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_14/STRESS_14_02_similar.jpg",
@@ -2277,13 +2272,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 52%，平均亮度 41；检测到 1 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 1 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_14/STRESS_14_03_similar.jpg",
@@ -2291,13 +2286,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 46%，平均亮度 48；检测到 1 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 1 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_14/STRESS_14_04_contrast.jpg",
@@ -2305,27 +2300,27 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 46%，平均亮度 48；人物面部清晰度不足，建议复核 (人脸方差: 94 < 200.0)"
+      "reason": "人物面部清晰度不足，建议复核 (人脸方差: 93.8 < 200.0)"
     },
     {
       "file": "stress_160_batch/burst_14/STRESS_14_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 2 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 1.6)"
     },
     {
       "file": "stress_160_batch/burst_14/STRESS_14_06_over.jpg",
@@ -2333,7 +2328,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
@@ -2345,113 +2340,113 @@
       "file": "stress_160_batch/burst_14/STRESS_14_07_under.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 42 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 41.9)"
     },
     {
       "file": "stress_160_batch/burst_15/STRESS_15_01_keep.jpg",
       "label": "expected_keep",
       "expected": "keep",
-      "outcome": "review",
+      "outcome": "reject",
       "issue": true,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 9 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 8.7)"
     },
     {
       "file": "stress_160_batch/burst_15/STRESS_15_02_similar.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 6 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 5.8)"
     },
     {
       "file": "stress_160_batch/burst_15/STRESS_15_03_similar.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 9 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 8.9)"
     },
     {
       "file": "stress_160_batch/burst_15/STRESS_15_04_contrast.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 6 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 6.0)"
     },
     {
       "file": "stress_160_batch/burst_15/STRESS_15_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 1,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "人物面部清晰度不足，建议复核 (人脸方差: 5 < 200.0)"
+      "reason": "所有人脸严重失焦 (最大人脸方差: 5.4)"
     },
     {
       "file": "stress_160_batch/burst_15/STRESS_15_06_over.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 13 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 12.9)"
     },
     {
       "file": "stress_160_batch/burst_15/STRESS_15_07_under.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 2 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.4)"
     },
     {
       "file": "stress_160_batch/burst_16/STRESS_16_01_keep.jpg",
@@ -2459,13 +2454,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 32%，平均亮度 175，建议人工复核"
+      "reason": "过曝高光：高光占比 32%，平均亮度 175，建议人工复核；未检测到人脸，全局清晰 (全局方差: 4460.9)"
     },
     {
       "file": "stress_160_batch/burst_16/STRESS_16_02_similar.jpg",
@@ -2479,7 +2474,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 2879)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 2879.2)"
     },
     {
       "file": "stress_160_batch/burst_16/STRESS_16_03_similar.jpg",
@@ -2487,13 +2482,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 28%，平均亮度 159，建议人工复核"
+      "reason": "过曝高光：高光占比 28%，平均亮度 159，建议人工复核；未检测到人脸，全局清晰 (全局方差: 4767.1)"
     },
     {
       "file": "stress_160_batch/burst_16/STRESS_16_04_contrast.jpg",
@@ -2501,27 +2496,27 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 122 < 200.0)"
+      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 121.9)"
     },
     {
       "file": "stress_160_batch/burst_16/STRESS_16_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 6 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 5.6)"
     },
     {
       "file": "stress_160_batch/burst_16/STRESS_16_06_over.jpg",
@@ -2529,13 +2524,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 53%，平均亮度 206，建议人工复核"
+      "reason": "过曝高光：高光占比 53%，平均亮度 206，建议人工复核；未检测到人脸，全局清晰 (全局方差: 5124.7)"
     },
     {
       "file": "stress_160_batch/burst_16/STRESS_16_07_under.jpg",
@@ -2543,13 +2538,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 16%，平均亮度 58，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 16%，平均亮度 58，建议人工复核；未检测到人脸，全局清晰 (全局方差: 508.1)"
     },
     {
       "file": "stress_160_batch/burst_17/STRESS_17_01_keep.jpg",
@@ -2557,13 +2552,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 39%，平均亮度 50，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 39%，平均亮度 50，建议人工复核；未检测到人脸，全局清晰 (全局方差: 595.2)"
     },
     {
       "file": "stress_160_batch/burst_17/STRESS_17_02_similar.jpg",
@@ -2571,13 +2566,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 55%，平均亮度 38，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 55%，平均亮度 38，建议人工复核；未检测到人脸，全局清晰 (全局方差: 327.1)"
     },
     {
       "file": "stress_160_batch/burst_17/STRESS_17_03_similar.jpg",
@@ -2585,41 +2580,41 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 49%，平均亮度 44，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 49%，平均亮度 44，建议人工复核；未检测到人脸，全局清晰 (全局方差: 587.9)"
     },
     {
       "file": "stress_160_batch/burst_17/STRESS_17_04_contrast.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 23 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 22.8)"
     },
     {
       "file": "stress_160_batch/burst_17/STRESS_17_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 2 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.4)"
     },
     {
       "file": "stress_160_batch/burst_17/STRESS_17_06_over.jpg",
@@ -2633,119 +2628,119 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 1294)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 1294.3)"
     },
     {
       "file": "stress_160_batch/burst_17/STRESS_17_07_under.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 54 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 53.7)"
     },
     {
       "file": "stress_160_batch/burst_18/STRESS_18_01_keep.jpg",
       "label": "expected_keep",
       "expected": "keep",
-      "outcome": "review",
+      "outcome": "reject",
       "issue": true,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 8 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 8.2)"
     },
     {
       "file": "stress_160_batch/burst_18/STRESS_18_02_similar.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 6 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 5.5)"
     },
     {
       "file": "stress_160_batch/burst_18/STRESS_18_03_similar.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 8 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 8.3)"
     },
     {
       "file": "stress_160_batch/burst_18/STRESS_18_04_contrast.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 6 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 5.7)"
     },
     {
       "file": "stress_160_batch/burst_18/STRESS_18_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 3 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 3.5)"
     },
     {
       "file": "stress_160_batch/burst_18/STRESS_18_06_over.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 11 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 11.2)"
     },
     {
       "file": "stress_160_batch/burst_18/STRESS_18_07_under.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 2 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.3)"
     },
     {
       "file": "stress_160_batch/burst_19/STRESS_19_01_keep.jpg",
@@ -2753,13 +2748,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 32%，平均亮度 178；检测到 1 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 1 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_19/STRESS_19_02_similar.jpg",
@@ -2767,7 +2762,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
@@ -2781,13 +2776,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 28%，平均亮度 163；检测到 1 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 1 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_19/STRESS_19_04_contrast.jpg",
@@ -2795,7 +2790,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
@@ -2807,15 +2802,15 @@
       "file": "stress_160_batch/burst_19/STRESS_19_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 5 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 5.1)"
     },
     {
       "file": "stress_160_batch/burst_19/STRESS_19_06_over.jpg",
@@ -2823,13 +2818,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 49%，平均亮度 210，建议人工复核"
+      "reason": "过曝高光：高光占比 49%，平均亮度 210，建议人工复核；未检测到人脸，全局清晰 (全局方差: 5660.1)"
     },
     {
       "file": "stress_160_batch/burst_19/STRESS_19_07_under.jpg",
@@ -2837,13 +2832,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 14%，平均亮度 59；检测到 1 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 1 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_20/STRESS_20_01_keep.jpg",
@@ -2851,13 +2846,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 36%，平均亮度 52，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 36%，平均亮度 52，建议人工复核；未检测到人脸，全局清晰 (全局方差: 870.0)"
     },
     {
       "file": "stress_160_batch/burst_20/STRESS_20_02_similar.jpg",
@@ -2865,13 +2860,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 56%，平均亮度 39，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 56%，平均亮度 39，建议人工复核；未检测到人脸，全局清晰 (全局方差: 475.4)"
     },
     {
       "file": "stress_160_batch/burst_20/STRESS_20_03_similar.jpg",
@@ -2879,41 +2874,41 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 49%，平均亮度 46，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 49%，平均亮度 46，建议人工复核；未检测到人脸，全局清晰 (全局方差: 862.3)"
     },
     {
       "file": "stress_160_batch/burst_20/STRESS_20_04_contrast.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 24 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 24.5)"
     },
     {
       "file": "stress_160_batch/burst_20/STRESS_20_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 2 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.3)"
     },
     {
       "file": "stress_160_batch/burst_20/STRESS_20_06_over.jpg",
@@ -2927,7 +2922,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 1887)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 1887.0)"
     },
     {
       "file": "stress_160_batch/burst_20/STRESS_20_07_under.jpg",
@@ -2935,13 +2930,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 76 < 200.0)"
+      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 76.1)"
     },
     {
       "file": "stress_160_batch/burst_21/STRESS_21_01_keep.jpg",
@@ -2949,13 +2944,13 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 25%，平均亮度 144；检测到 2 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 2 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_21/STRESS_21_02_similar.jpg",
@@ -2963,7 +2958,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 3,
       "detector": "yunet",
@@ -2977,7 +2972,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
@@ -2991,7 +2986,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 3,
       "detector": "yunet",
@@ -3003,15 +2998,15 @@
       "file": "stress_160_batch/burst_21/STRESS_21_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 3 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.7)"
     },
     {
       "file": "stress_160_batch/burst_21/STRESS_21_06_over.jpg",
@@ -3019,13 +3014,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 3,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 39%，平均亮度 179；检测到 3 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 3 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_21/STRESS_21_07_under.jpg",
@@ -3033,13 +3028,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 46%，平均亮度 46；检测到 2 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 2 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_22/STRESS_22_01_keep.jpg",
@@ -3053,7 +3048,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 3592)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 3592.3)"
     },
     {
       "file": "stress_160_batch/burst_22/STRESS_22_02_similar.jpg",
@@ -3067,7 +3062,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 2197)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 2197.5)"
     },
     {
       "file": "stress_160_batch/burst_22/STRESS_22_03_similar.jpg",
@@ -3075,7 +3070,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
@@ -3089,27 +3084,27 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 123 < 200.0)"
+      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 123.4)"
     },
     {
       "file": "stress_160_batch/burst_22/STRESS_22_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 6 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 5.8)"
     },
     {
       "file": "stress_160_batch/burst_22/STRESS_22_06_over.jpg",
@@ -3117,13 +3112,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 29%，平均亮度 164，建议人工复核"
+      "reason": "过曝高光：高光占比 29%，平均亮度 164，建议人工复核；未检测到人脸，全局清晰 (全局方差: 4745.7)"
     },
     {
       "file": "stress_160_batch/burst_22/STRESS_22_07_under.jpg",
@@ -3131,13 +3126,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 50%，平均亮度 42，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 50%，平均亮度 42，建议人工复核；未检测到人脸，全局清晰 (全局方差: 387.8)"
     },
     {
       "file": "stress_160_batch/burst_23/STRESS_23_01_keep.jpg",
@@ -3145,7 +3140,7 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
@@ -3159,7 +3154,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
@@ -3173,7 +3168,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
@@ -3187,27 +3182,27 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 133 < 200.0)"
+      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 133.3)"
     },
     {
       "file": "stress_160_batch/burst_23/STRESS_23_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 5 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 5.4)"
     },
     {
       "file": "stress_160_batch/burst_23/STRESS_23_06_over.jpg",
@@ -3215,13 +3210,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 30%，平均亮度 171；检测到 2 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 2 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_23/STRESS_23_07_under.jpg",
@@ -3229,13 +3224,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 50%，平均亮度 42，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 50%，平均亮度 42，建议人工复核；未检测到人脸，全局清晰 (全局方差: 565.6)"
     },
     {
       "file": "stress_160_batch/burst_24/STRESS_24_01_keep.jpg",
@@ -3243,7 +3238,7 @@
       "expected": "keep",
       "outcome": "review",
       "issue": true,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
@@ -3257,7 +3252,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 3,
       "detector": "yunet",
@@ -3271,7 +3266,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 2,
       "detector": "yunet",
@@ -3285,7 +3280,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 3,
       "detector": "yunet",
@@ -3297,15 +3292,15 @@
       "file": "stress_160_batch/burst_24/STRESS_24_05_soft.jpg",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 3 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.7)"
     },
     {
       "file": "stress_160_batch/burst_24/STRESS_24_06_over.jpg",
@@ -3313,13 +3308,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 3,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 38%，平均亮度 178；检测到 3 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 3 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/burst_24/STRESS_24_07_under.jpg",
@@ -3327,13 +3322,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 46%，平均亮度 46；检测到 1 张人脸眼部状态不确定，建议人工复核"
+      "reason": "检测到 1 张人脸眼部状态不确定，建议人工复核"
     },
     {
       "file": "stress_160_batch/raw_pair_smoke/STRESS_RAW_001.JPG",
@@ -3347,7 +3342,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 2416)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 2416.1)"
     },
     {
       "file": "stress_160_batch/raw_pair_smoke/STRESS_RAW_002.JPG",
@@ -3355,7 +3350,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 1,
       "detector": "yunet",
@@ -3367,15 +3362,15 @@
       "file": "stress_160_batch/raw_pair_smoke/STRESS_RAW_003.JPG",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 3 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 2.5)"
     },
     {
       "file": "stress_160_batch/raw_pair_smoke/STRESS_RAW_004.JPG",
@@ -3383,13 +3378,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "overexposed",
-      "reason": "过曝高光：高光占比 40%，平均亮度 184，建议人工复核"
+      "reason": "过曝高光：高光占比 40%，平均亮度 184，建议人工复核；未检测到人脸，全局清晰 (全局方差: 6835.5)"
     },
     {
       "file": "stress_160_batch/raw_pair_smoke/STRESS_RAW_005.JPG",
@@ -3397,13 +3392,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "欠曝/低光：暗部占比 54%，平均亮度 41，建议人工复核"
+      "reason": "欠曝/低光：暗部占比 54%，平均亮度 41，建议人工复核；未检测到人脸，全局清晰 (全局方差: 209.3)"
     },
     {
       "file": "stress_160_batch/raw_pair_smoke/STRESS_RAW_006.JPG",
@@ -3411,7 +3406,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 10,
       "detector": "yunet",
@@ -3425,7 +3420,7 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 10,
       "detector": "yunet",
@@ -3445,7 +3440,7 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 747)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 746.7)"
     },
     {
       "file": "stress_160_batch/raw_pair_smoke/STRESS_RAW_009.JPG",
@@ -3453,13 +3448,13 @@
       "expected": null,
       "outcome": "review",
       "issue": null,
-      "keep": true,
+      "keep": false,
       "needsReview": true,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "underexposed",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 134 < 200.0)"
+      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 134.4)"
     },
     {
       "file": "stress_160_batch/raw_pair_smoke/STRESS_RAW_010.JPG",
@@ -3487,21 +3482,21 @@
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "未检测到人脸，全局清晰 (方差: 528)"
+      "reason": "未检测到人脸，全局清晰 (全局方差: 528.4)"
     },
     {
       "file": "stress_160_batch/raw_pair_smoke/STRESS_RAW_012.JPG",
       "label": "unlabeled",
       "expected": null,
-      "outcome": "review",
+      "outcome": "reject",
       "issue": null,
-      "keep": true,
-      "needsReview": true,
+      "keep": false,
+      "needsReview": false,
       "faceCount": 0,
       "detector": "yunet",
       "onnxReady": true,
       "exposure": "normal",
-      "reason": "无人物且全局清晰度不足，建议复核 (全局方差: 3 < 200.0)"
+      "reason": "无人物且全局严重模糊 (全局方差: 3.1)"
     }
   ]
 }

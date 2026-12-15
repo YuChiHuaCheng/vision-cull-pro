@@ -138,6 +138,14 @@ export default function PreferencesPage({
                     </div>
 
                     <div className="mt-6 grid grid-cols-2 gap-5">
+                        <label className="col-span-2">
+                            <span className="field-label">选片快捷键方案</span>
+                            <select className="input-field" value={general.shortcutScheme || 'lightroom'}
+                                onChange={(event) => onChangeGeneralPreference({ shortcutScheme: event.target.value })}>
+                                <option value="lightroom">Lightroom 标准（P 保留 / X 淘汰 / U 复核 / 1-5 星）</option>
+                                <option value="kjl">单手快选（K 保留 / J 淘汰 / L 复核 / 1-5 星）</option>
+                            </select>
+                        </label>
                         <div>
                             <label className="field-label">项目总览排序</label>
                             <select

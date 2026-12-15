@@ -42,9 +42,13 @@ function expectedOutcomeFor(label) {
     return null;
 }
 
+const outcomes = ['keep', 'review', 'reject', 'failed'];
+
 function outcomeFor(result) {
-    if (result.keep) return result.needs_review ? 'review' : 'keep';
-    return 'reject';
+    if (outcomes.includes(result.verdict)) return result.verdict;
+    if (result.needs_review || result.needsReview) return 'review';
+    if (result.keep === true) return 'keep';
+    return result.keep === false ? 'reject' : 'failed';
 }
 
 function runAnalyzer(files) {
@@ -53,6 +57,9 @@ function runAnalyzer(files) {
         const results = [];
         let stdoutBuffer = '';
         let current = 0;
+        let ready = false;
+        child.stdout.setEncoding('utf8');
+        child.stdin.on('error', reject);
 
         function sendNext() {
             if (current >= files.length) {
@@ -60,6 +67,7 @@ function runAnalyzer(files) {
                 return;
             }
             child.stdin.write(`${JSON.stringify({
+                req_id: current,
                 file: files[current],
                 threshold,
                 include_faces: false,
@@ -72,23 +80,24 @@ function runAnalyzer(files) {
             stdoutBuffer = lines.pop();
 
             for (const line of lines) {
-                const trimmed = line.trim();
-                if (!trimmed) continue;
-                if (trimmed === 'READY') {
+                const message = line.replace(/\r$/, '');
+                if (!ready && message === 'READY') {
+                    ready = true;
                     sendNext();
                     continue;
                 }
 
+                let result;
                 try {
-                    const result = JSON.parse(trimmed);
-                    results.push({ file: files[current], result });
-                } catch (error) {
-                    results.push({
-                        file: files[current],
-                        result: { keep: false, reason: `parse error: ${error.message}`, faces: [] },
-                    });
+                    result = JSON.parse(message);
+                } catch {
+                    console.warn('[local-eval] Ignoring analyzer log:', message.slice(0, 160));
+                    continue;
                 }
-
+                if (!ready || current >= files.length || !result || typeof result !== 'object') continue;
+                // Older analyzers only returned the boolean fields.
+                if ('req_id' in result ? result.req_id !== current : typeof result.keep !== 'boolean') continue;
+                results.push({ file: files[current], result });
                 current += 1;
                 sendNext();
             }
@@ -100,8 +109,8 @@ function runAnalyzer(files) {
 
         child.on('error', reject);
         child.on('close', (code) => {
-            if (code !== 0) {
-                reject(new Error(`analyzer exited with code ${code}`));
+            if (code !== 0 || current !== files.length) {
+                reject(new Error(`analyzer exited with code ${code} (${current}/${files.length})`));
                 return;
             }
             resolve(results);
@@ -114,7 +123,8 @@ function summarize(results) {
         total: results.length,
         keep: 0,
         reject: 0,
-        needsReview: 0,
+        review: 0,
+        failed: 0,
         faces: 0,
         onnxReady: 0,
         detectors: new Map(),
@@ -131,14 +141,12 @@ function summarize(results) {
         const outcome = outcomeFor(result);
         const exposureStatus = result.exposure?.status || 'unknown';
         summary.labels.set(label, (summary.labels.get(label) || 0) + 1);
-        const labelOutcome = summary.labelOutcomes.get(label) || { keep: 0, reject: 0, review: 0 };
+        const labelOutcome = summary.labelOutcomes.get(label) || { keep: 0, reject: 0, review: 0, failed: 0 };
         labelOutcome[outcome] += 1;
         summary.labelOutcomes.set(label, labelOutcome);
         summary.exposures.set(exposureStatus, (summary.exposures.get(exposureStatus) || 0) + 1);
         summary.faces += faces.length;
-        if (result.keep) summary.keep += 1;
-        else summary.reject += 1;
-        if (result.needs_review) summary.needsReview += 1;
+        summary[outcome] += 1;
         if (result.model_status?.onnx_ready) summary.onnxReady += 1;
         for (const face of faces) {
             const detector = face.detector || result.model_status?.face_detector || 'unknown';
@@ -148,6 +156,9 @@ function summarize(results) {
         summary.reasons.set(reasonKey, (summary.reasons.get(reasonKey) || 0) + 1);
     }
 
+    summary.percentages = Object.fromEntries(outcomes.map((key) => [
+        key, summary.total ? Number((100 * summary[key] / summary.total).toFixed(2)) : 0,
+    ]));
     return summary;
 }
 
@@ -166,8 +177,8 @@ function buildReport(results, summary) {
             expected,
             outcome,
             issue,
-            keep: result.keep === true,
-            needsReview: result.needs_review === true,
+            keep: outcome === 'keep',
+            needsReview: outcome === 'review',
             faceCount: faces.length,
             detector: result.model_status?.face_detector || 'unknown',
             onnxReady: result.model_status?.onnx_ready === true,
@@ -185,7 +196,9 @@ function buildReport(results, summary) {
             total: summary.total,
             keep: summary.keep,
             reject: summary.reject,
-            needsReview: summary.needsReview,
+            review: summary.review,
+            failed: summary.failed,
+            percentages: summary.percentages,
             faces: summary.faces,
             onnxReady: summary.onnxReady,
             labels: Object.fromEntries(summary.labels),
@@ -223,7 +236,7 @@ writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
 
 console.log(`\n[local-eval] fixtureRoot=${fixtureRoot}`);
 console.log(`[local-eval] threshold=${threshold}`);
-console.log(`[local-eval] total=${summary.total} keep=${summary.keep} reject=${summary.reject} needsReview=${summary.needsReview}`);
+console.log(`[local-eval] total=${summary.total} ${outcomes.map((key) => `${key}=${summary[key]} (${summary.percentages[key]}%)`).join(' ')}`);
 console.log(`[local-eval] faces=${summary.faces} onnxReadyResults=${summary.onnxReady}/${summary.total}`);
 console.log(`[local-eval] labels=${JSON.stringify(Object.fromEntries(summary.labels))}`);
 console.log(`[local-eval] labelOutcomes=${JSON.stringify(Object.fromEntries(summary.labelOutcomes))}`);
@@ -240,5 +253,5 @@ for (const item of results.slice(0, 12)) {
     const result = item.result || {};
     const faces = Array.isArray(result.faces) ? result.faces.length : 0;
     const exposure = result.exposure?.status || 'unknown';
-    console.log(`  ${basename(item.file)} | keep=${Boolean(result.keep)} review=${Boolean(result.needs_review)} faces=${faces} exposure=${exposure} | ${result.reason || ''}`);
+    console.log(`  ${basename(item.file)} | verdict=${outcomeFor(result)} faces=${faces} exposure=${exposure} | ${result.reason || ''}`);
 }

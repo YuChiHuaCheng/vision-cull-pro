@@ -18,8 +18,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
     scanFiles: (path, formatFilter) => ipcRenderer.invoke('scan:files', path, formatFilter),
 
-    startProcess: (path, blurThreshold, formatFilter, aiConfig) =>
-        ipcRenderer.send('process:start', path, blurThreshold, formatFilter, aiConfig),
+    startProcess: (path, blurThreshold, formatFilter, aiConfig, taskId) =>
+        ipcRenderer.send('process:start', path, blurThreshold, formatFilter, aiConfig, taskId),
 
     cancelProcess: () => ipcRenderer.send('process:cancel'),
 

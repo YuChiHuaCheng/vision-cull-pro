@@ -1,4 +1,5 @@
 import base64
+from contextlib import nullcontext
 import json
 import math
 import os
@@ -70,12 +71,13 @@ def encode_face_crop(img, bounds):
         return ''
 
     h_roi, w_roi = color_roi.shape[:2]
-    max_dim = 300
+    max_dim = 240
     if h_roi > max_dim or w_roi > max_dim:
         scale = max_dim / max(h_roi, w_roi)
-        color_roi = cv2.resize(color_roi, (int(w_roi * scale), int(h_roi * scale)))
+        size = (max(1, round(w_roi * scale)), max(1, round(h_roi * scale)))
+        color_roi = cv2.resize(color_roi, size, interpolation=cv2.INTER_AREA)
 
-    _, buffer = cv2.imencode('.jpg', color_roi, [int(cv2.IMWRITE_JPEG_QUALITY), 65])
+    _, buffer = cv2.imencode('.jpg', color_roi, [int(cv2.IMWRITE_JPEG_QUALITY), 82])
     return base64.b64encode(buffer).decode('utf-8')
 
 
@@ -85,7 +87,7 @@ def build_model_status(onnx_pipeline):
         'reason': onnx_pipeline.reason,
         'face_detector': 'yunet' if onnx_pipeline.ready else 'haar',
         'eye_model': 'ocec_l' if onnx_pipeline.ready else 'unavailable',
-        'landmark_model': 'mediapipe_face_mesh',
+        'landmark_model': getattr(onnx_pipeline, 'landmark_model', 'mediapipe_face_mesh'),
     }
 
 
@@ -202,10 +204,10 @@ class OnnxVisionPipeline:
         prob_open = float(np.clip(np.ravel(output)[0], 0.0, 1.0))
 
         if prob_open >= OCEC_OPEN_THRESHOLD:
-            return {'state': 'open', 'confidence': prob_open}
+            return {'state': 'open', 'confidence': prob_open, 'open_prob': prob_open}
         if prob_open <= OCEC_CLOSED_THRESHOLD:
-            return {'state': 'closed', 'confidence': 1 - prob_open}
-        return {'state': 'uncertain', 'confidence': max(prob_open, 1 - prob_open)}
+            return {'state': 'closed', 'confidence': 1 - prob_open, 'open_prob': prob_open}
+        return {'state': 'uncertain', 'confidence': max(prob_open, 1 - prob_open), 'open_prob': prob_open}
 
 
 def eye_bounds_from_points(points, img_width, img_height):
@@ -227,20 +229,23 @@ def crop_bounds(img, bounds):
 
 def analyze_eye_state(img, face_bounds, face_mesh, onnx_pipeline):
     x1, y1, x2, y2 = face_bounds
-    crop = img[y1:y2, x1:x2]
-    if crop.size == 0:
+    img_h, img_w = img.shape[:2]
+
+    def normalized_center(cx, cy):
         return {
-            'ear': None,
-            'eye_state': 'uncertain',
-            'eye_confidence': 0.0,
-            'landmark_confidence': 0.0,
-            'eye_results': [],
+            'x': round(max(0.0, min(1.0, cx / img_w)), 4),
+            'y': round(max(0.0, min(1.0, cy / img_h)), 4),
         }
 
-    crop_rgb = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
-    crop_results = face_mesh.process(crop_rgb)
-    if not crop_results.multi_face_landmarks:
+    crop = img[y1:y2, x1:x2]
+    landmarks = None
+    if face_mesh is not None and crop.size:
+        crop_results = face_mesh.process(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
+        if crop_results.multi_face_landmarks:
+            landmarks = crop_results.multi_face_landmarks[0].landmark
+    if not landmarks:
         return {
+            'eye_center_norm': normalized_center((x1 + x2) / 2, y1 + (y2 - y1) * 0.38),
             'ear': None,
             'eye_state': 'uncertain',
             'eye_confidence': 0.0,
@@ -249,9 +254,11 @@ def analyze_eye_state(img, face_bounds, face_mesh, onnx_pipeline):
         }
 
     crop_h, crop_w = crop.shape[:2]
-    landmarks = crop_results.multi_face_landmarks[0]
-    left_pts = [(landmarks.landmark[idx].x * crop_w, landmarks.landmark[idx].y * crop_h) for idx in LEFT_EYE]
-    right_pts = [(landmarks.landmark[idx].x * crop_w, landmarks.landmark[idx].y * crop_h) for idx in RIGHT_EYE]
+    left_pts = [(landmarks[idx].x * crop_w, landmarks[idx].y * crop_h) for idx in LEFT_EYE]
+    right_pts = [(landmarks[idx].x * crop_w, landmarks[idx].y * crop_h) for idx in RIGHT_EYE]
+    eye_pts = left_pts + right_pts
+    eye_cx = x1 + sum(x for x, _ in eye_pts) / len(eye_pts)
+    eye_cy = y1 + sum(y for _, y in eye_pts) / len(eye_pts)
     ear = float((calculate_ear(left_pts) + calculate_ear(right_pts)) / 2.0)
 
     eye_results = []
@@ -280,6 +287,7 @@ def analyze_eye_state(img, face_bounds, face_mesh, onnx_pipeline):
         confidence = 0.0
 
     return {
+        'eye_center_norm': normalized_center(eye_cx, eye_cy),
         'ear': ear,
         'eye_state': state,
         'eye_confidence': float(confidence),
@@ -289,12 +297,23 @@ def analyze_eye_state(img, face_bounds, face_mesh, onnx_pipeline):
 
 
 def build_face_result(img, gray, detection, face_mesh, blur_threshold, onnx_pipeline, include_faces=True):
+    img_h, img_w = img.shape[:2]
     bounds = detection['bounds']
+    x1, y1, x2, y2 = map(int, bounds)
     eye = analyze_eye_state(img, bounds, face_mesh, onnx_pipeline)
     fm = face_blur_score(gray, bounds)
     needs_review = eye['eye_state'] in ('closed', 'uncertain')
 
     return {
+        'bbox': [x1, y1, x2, y2],
+        'bbox_norm': {
+            'x': round(x1 / img_w, 4),
+            'y': round(y1 / img_h, 4),
+            'w': round((x2 - x1) / img_w, 4),
+            'h': round((y2 - y1) / img_h, 4),
+        },
+        'eye_center_norm': eye['eye_center_norm'],
+        'area_ratio': round(bounds_area(bounds) / max(1, img_w * img_h), 5),
         'image_b64': f"data:image/jpeg;base64,{encode_face_crop(img, bounds)}" if include_faces else '',
         'ear': eye['ear'],
         'laplacian': fm,
@@ -307,6 +326,7 @@ def build_face_result(img, gray, detection, face_mesh, blur_threshold, onnx_pipe
         'landmark_confidence': eye['landmark_confidence'],
         'needs_review': needs_review,
         'eye_results': eye['eye_results'],
+        **{f"{item['eye']}_open_prob": item.get('open_prob') for item in eye['eye_results']},
     }
 
 
@@ -344,64 +364,73 @@ def detect_haar_faces(gray):
     return [{'bounds': bounds, 'confidence': 0.45, 'detector': 'haar'} for bounds in unique[:MAX_FACES]]
 
 
+def decision(verdict, reason, faces=None, **details):
+    return {
+        'verdict': verdict,
+        'keep': verdict == 'keep',
+        'needs_review': verdict == 'review',
+        'reason': reason,
+        'faces': faces or [],
+        **details,
+    }
+
+
 def apply_exposure_review(result, exposure):
     result['exposure'] = exposure
-    if not exposure.get('needs_review'):
-        return result
-
-    result['keep'] = True
-    result['needs_review'] = True
-    current_reason = result.get('reason') or ''
-    result['reason'] = f"{exposure['reason']}，建议人工复核" if not current_reason else f"{exposure['reason']}；{current_reason}"
+    if exposure.get('needs_review') and result['verdict'] == 'keep':
+        result.update(decision('review', f"{exposure['reason']}，建议人工复核；{result['reason']}", result['faces']))
     return result
+
+
+def confident_blink(face):
+    if face.get('eye_state') != 'closed':
+        return False
+    eyes = face.get('eye_results', [])
+    if len(eyes) == 2 and all(eye['state'] == 'closed' for eye in eyes):
+        return True
+    probs = [face.get('left_open_prob'), face.get('right_open_prob')]
+    valid = [p for p in probs if isinstance(p, (int, float)) and 0 <= p <= 1]
+    return bool(valid) and (min(valid) <= 0.25 or (len(valid) == 2 and max(valid) <= OCEC_CLOSED_THRESHOLD))
 
 
 def summarize_faces(response_faces, blur_threshold):
     face_fms = [face['laplacian'] for face in response_faces if isinstance(face.get('laplacian'), (int, float))]
-    faces_clear = any(fm >= blur_threshold for fm in face_fms)
-    closed_eyes = [face for face in response_faces if face.get('eye_state') == 'closed']
-    uncertain_eyes = [face for face in response_faces if face.get('eye_state') == 'uncertain']
-    max_fm = max(face_fms) if face_fms else 0
+    max_fm = max(face_fms, default=0)
+    closed = sum(face.get('eye_state') == 'closed' for face in response_faces)
+    uncertain = sum(face.get('eye_state') == 'uncertain' for face in response_faces)
 
-    if not faces_clear and face_fms:
-        return {
-            'keep': True,
-            'needs_review': True,
-            'reason': f"人物面部清晰度不足，建议复核 (人脸方差: {max_fm:.0f} < {blur_threshold})",
-            'faces': response_faces,
-        }
+    if face_fms and len(face_fms) == len(response_faces) and max_fm < blur_threshold * 0.45:
+        return decision('reject', f"所有人脸严重失焦 (最大人脸方差: {max_fm:.1f})", response_faces)
+    if closed and all(confident_blink(face) for face in response_faces):
+        return decision('reject', f"全部 {closed} 张人脸均高置信度闭眼", response_faces)
+    if max_fm < blur_threshold:
+        return decision('review', f"人物面部清晰度不足，建议复核 (人脸方差: {max_fm:.1f} < {blur_threshold})", response_faces)
+    if closed:
+        return decision('review', f"检测到 {closed} 张人脸疑似闭眼，建议人工复核", response_faces)
+    if uncertain:
+        return decision('review', f"检测到 {uncertain} 张人脸眼部状态不确定，建议人工复核", response_faces)
+    return decision('keep', f"人物对焦清晰且未闭眼 (人脸方差: {max_fm:.0f})", response_faces)
 
-    if closed_eyes:
-        return {
-            'keep': True,
-            'needs_review': True,
-            'reason': f"检测到 {len(closed_eyes)} 张人脸疑似闭眼，建议人工复核",
-            'faces': response_faces,
-        }
 
-    if uncertain_eyes:
-        return {
-            'keep': True,
-            'needs_review': True,
-            'reason': f"检测到 {len(uncertain_eyes)} 张人脸眼部状态不确定，建议人工复核",
-            'faces': response_faces,
-        }
-
-    return {
-        'keep': True,
-        'needs_review': False,
-        'reason': f"人物对焦清晰且未闭眼 (人脸方差: {max_fm:.0f})",
-        'faces': response_faces,
-    }
+def compute_dhash(gray):
+    if not isinstance(gray, np.ndarray) or gray.ndim != 2 or gray.size == 0:
+        return None
+    try:
+        resized = cv2.resize(gray, (9, 8), interpolation=cv2.INTER_AREA)
+    except (cv2.error, TypeError, ValueError):
+        return None
+    bits = resized[:, 1:] > resized[:, :-1]
+    return np.packbits(bits, bitorder='big').tobytes().hex()
 
 
 def process_image(img_path, blur_threshold, face_mesh, onnx_pipeline, include_faces=True):
     model_status = build_model_status(onnx_pipeline)
     img = cv2.imread(img_path)
     if img is None:
-        return {'keep': False, 'reason': '无法读取图片文件', 'faces': [], 'model_status': model_status}
+        return decision('failed', '无法读取图片文件', model_status=model_status)
 
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    dhash = compute_dhash(gray)
     exposure = assess_exposure(gray)
 
     detections = onnx_pipeline.detect_faces(img) if onnx_pipeline.ready else []
@@ -414,46 +443,45 @@ def process_image(img_path, blur_threshold, face_mesh, onnx_pipeline, include_fa
             for detection in detections
         ]
         result = summarize_faces(faces, blur_threshold)
-        result['model_status'] = model_status
-        result = apply_exposure_review(result, exposure)
-        return result
-
-    fm = float(cv2.Laplacian(gray, cv2.CV_64F).var())
-    keep = bool(fm >= blur_threshold)
-    if not keep:
-        return {
-            'keep': True,
-            'needs_review': True,
-            'reason': f"无人物且全局清晰度不足，建议复核 (全局方差: {fm:.0f} < {blur_threshold})",
-            'faces': [],
-            'model_status': model_status,
-            'exposure': exposure,
-        }
-
-    return {
-        'keep': True,
-        'needs_review': exposure['needs_review'],
-        'reason': f"{exposure['reason']}，建议人工复核" if exposure['needs_review'] else f"未检测到人脸，全局清晰 (方差: {fm:.0f})",
-        'faces': [],
-        'model_status': model_status,
-        'exposure': exposure,
-    }
+        fm = max(face['laplacian'] for face in faces)
+    else:
+        fm = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+        if fm < blur_threshold * 0.35:
+            verdict, reason = 'reject', '无人物且全局严重模糊'
+        elif fm < blur_threshold:
+            verdict, reason = 'review', '无人物且全局清晰度不足，建议复核'
+        else:
+            verdict, reason = 'keep', '未检测到人脸，全局清晰'
+        result = decision(verdict, f"{reason} (全局方差: {fm:.1f})")
+    img_h, img_w = img.shape[:2]
+    result['image_size'] = {'width': int(img_w), 'height': int(img_h)}
+    result['dhash'] = dhash
+    result['sharpness_score'] = round(float(fm), 2)
+    result['model_status'] = model_status
+    return apply_exposure_review(result, exposure)
 
 
 def main():
-    print('READY', flush=True)
-
     onnx_pipeline = OnnxVisionPipeline()
     if not onnx_pipeline.ready:
         print(f"MODEL_WARNING {onnx_pipeline.reason}", file=sys.stderr, flush=True)
 
-    mp_face_mesh = mp.solutions.face_mesh
-    with mp_face_mesh.FaceMesh(
-        static_image_mode=True,
-        max_num_faces=1,
-        refine_landmarks=True,
-        min_detection_confidence=0.35,
-    ) as face_mesh:
+    try:
+        mesh_context = mp.solutions.face_mesh.FaceMesh(
+            static_image_mode=True,
+            max_num_faces=1,
+            refine_landmarks=True,
+            min_detection_confidence=0.35,
+        )
+    except RuntimeError as error:
+        if 'kGpuService' not in str(error):
+            raise
+        print(f"MODEL_WARNING FaceMesh 不可用，眼态将标记为不确定: {error}", file=sys.stderr, flush=True)
+        onnx_pipeline.landmark_model = 'unavailable'
+        mesh_context = nullcontext(None)
+
+    with mesh_context as face_mesh:
+        print('READY', flush=True)
         for line in sys.stdin:
             line = line.strip()
             if not line:
@@ -461,36 +489,25 @@ def main():
             if line == 'exit':
                 break
 
+            req_id = None
             try:
                 data = json.loads(line)
+                req_id = data.get('req_id')
                 img_path = data.get('file')
                 blur_threshold = float(data.get('threshold', 200.0))
                 include_faces = data.get('include_faces', True) is not False
 
                 if not img_path:
-                    result = {
-                        'keep': False,
-                        'reason': '未提供图片路径',
-                        'faces': [],
-                        'model_status': build_model_status(onnx_pipeline),
-                    }
+                    result = decision('failed', '未提供图片路径', model_status=build_model_status(onnx_pipeline))
                 else:
                     result = process_image(img_path, blur_threshold, face_mesh, onnx_pipeline, include_faces)
             except json.JSONDecodeError:
-                result = {
-                    'keep': False,
-                    'reason': 'JSON格式无法解析',
-                    'faces': [],
-                    'model_status': build_model_status(onnx_pipeline),
-                }
+                result = decision('failed', 'JSON格式无法解析', model_status=build_model_status(onnx_pipeline))
             except Exception as error:
-                result = {
-                    'keep': False,
-                    'reason': f'处理出错: {error}',
-                    'faces': [],
-                    'model_status': build_model_status(onnx_pipeline),
-                }
+                result = decision('failed', f'处理出错: {error}', model_status=build_model_status(onnx_pipeline))
 
+            if req_id is not None:
+                result['req_id'] = req_id
             print(json.dumps(result, ensure_ascii=False), flush=True)
 
 

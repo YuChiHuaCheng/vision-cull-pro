@@ -1,9 +1,9 @@
+const { createHash } = require('crypto');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 function commandExists(command) {
-    const result = spawnSync('command', ['-v', command], {
-        shell: true,
+    const result = spawnSync('sh', ['-c', 'command -v "$1"', 'sh', command], {
         stdio: 'ignore',
     });
     return result.status === 0;
@@ -19,19 +19,21 @@ function resolveExiftoolPath({ app, appDir = __dirname, resourcesPath = process.
 }
 
 class ExiftoolDaemon {
-    constructor({ app, appDir = __dirname }) {
+    constructor({ app, appDir = __dirname, timeoutMs = 30000 }) {
+        this.timeoutMs = timeoutMs;
         this.app = app;
         this.appDir = appDir;
         this.process = null;
         this.stdoutBuffer = '';
-        this.pendingResolve = null;
+        this.queue = [];
+        this.activeRequest = null;
         this.ready = false;
         this.available = false;
         this.executable = null;
         this.lastError = null;
     }
 
-    start() {
+    start(recovery = false) {
         if (this.process) return this.status();
 
         const exiftoolPath = resolveExiftoolPath({ app: this.app, appDir: this.appDir });
@@ -45,32 +47,30 @@ class ExiftoolDaemon {
             return this.status();
         }
 
-        this.process = spawn(exiftoolPath, ['-stay_open', 'true', '-@', '-']);
+        const child = spawn(exiftoolPath, ['-stay_open', 'true', '-@', '-']);
+        this.process = child;
         this.available = true;
         this.ready = true;
         this.lastError = null;
 
-        this.process.stdout.on('data', (data) => {
-            this.stdoutBuffer += data.toString('binary');
-            this._processBuffer();
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', (data) => {
+            if (child !== this.process || !this.activeRequest) return;
+            this.stdoutBuffer += data;
+            const marker = /\{ready\}\r?\n$/.exec(this.stdoutBuffer);
+            if (!marker) return;
+            const result = this.stdoutBuffer.slice(0, marker.index);
+            this._finish(null, result);
+            this._dispatch();
         });
 
-        this.process.stderr.on('data', (data) => {
-            console.error('[Exiftool STDERR]', data.toString());
-        });
-
-        this.process.on('error', (err) => {
-            console.error('[Exiftool] Failed to start:', err.message);
-            this.lastError = err.message;
-            this.available = false;
-            this.ready = false;
-        });
-
-        this.process.on('close', (code) => {
-            console.log(`[Exiftool] Process exited with code ${code}`);
-            this.process = null;
-            this.ready = false;
-        });
+        child.stderr.on('data', (data) => console.error('[Exiftool STDERR]', data.toString()));
+        const fail = (error) => this._recover(child, error, recovery);
+        child.on('error', fail);
+        child.stdin.on('error', fail);
+        child.stdout.on('error', fail);
+        child.stderr.on('error', fail);
+        child.on('close', (code, signal) => fail(new Error('Exiftool exited: ' + (signal || code))));
 
         return this.status();
     }
@@ -84,44 +84,75 @@ class ExiftoolDaemon {
         };
     }
 
-    _processBuffer() {
-        const sentinel = '{ready}\n';
-        let idx;
-        while ((idx = this.stdoutBuffer.indexOf(sentinel)) !== -1) {
-            const result = this.stdoutBuffer.slice(0, idx);
-            this.stdoutBuffer = this.stdoutBuffer.slice(idx + sentinel.length);
+    _finish(error, result) {
+        const request = this.activeRequest;
+        this.activeRequest = null;
+        this.stdoutBuffer = '';
+        if (!request) return;
+        clearTimeout(request.timer);
+        if (error) request.reject(error);
+        else request.resolve(result);
+    }
 
-            if (this.pendingResolve) {
-                const resolve = this.pendingResolve;
-                this.pendingResolve = null;
-                resolve(result);
+    _terminate() {
+        const child = this.process;
+        this.process = null;
+        this.ready = false;
+        this.available = false;
+        if (child && child.exitCode == null && child.signalCode == null) {
+            try {
+                child.kill('SIGKILL');
+            } catch (error) {
+                console.error('[Exiftool] Failed to terminate:', error.message);
             }
         }
     }
 
-    async execute(args) {
-        if (!this.process || !this.ready) {
-            throw new Error('Exiftool daemon not running');
+    _recover(child, error, recovery = false) {
+        if (child !== this.process) return;
+        const wasActive = Boolean(this.activeRequest);
+        this.lastError = error.message;
+        this._terminate();
+        this._finish(error);
+        // An idle replacement that cannot start must not cause a respawn loop.
+        if (recovery && !wasActive && !this.queue.length) return;
+        try {
+            this.start(true);
+        } catch (err) {
+            this.lastError = err.message;
         }
+        this._dispatch();
+    }
 
-        return new Promise((resolve, reject) => {
-            this.pendingResolve = resolve;
-            const command = args.join('\n') + '\n-execute\n';
-
-            try {
-                this.process.stdin.write(command);
-            } catch (err) {
-                this.pendingResolve = null;
-                reject(err);
-                return;
+    _dispatch() {
+        if (this.activeRequest || !this.queue.length) return;
+        if (!this.ready || !this.process) {
+            const error = new Error(this.lastError || 'Exiftool daemon not running');
+            for (const request of this.queue.splice(0)) request.reject(error);
+            return;
+        }
+        const child = this.process;
+        const request = this.queue.shift();
+        this.activeRequest = request;
+        request.timer = setTimeout(() => {
+            if (this.activeRequest === request) {
+                this._recover(child, new Error('Exiftool command timed out'));
             }
+        }, this.timeoutMs);
+        try {
+            child.stdin.write(request.command);
+        } catch (error) {
+            this._recover(child, error);
+        }
+    }
 
-            setTimeout(() => {
-                if (this.pendingResolve === resolve) {
-                    this.pendingResolve = null;
-                    reject(new Error('Exiftool command timed out'));
-                }
-            }, 30000);
+    execute(args) {
+        return new Promise((resolve, reject) => {
+            if (args.some(arg => /[\r\n\0]/.test(arg))) {
+                throw new Error('Invalid Exiftool argument');
+            }
+            this.queue.push({ command: args.join('\n') + '\n-execute\n', resolve, reject });
+            this._dispatch();
         });
     }
 
@@ -129,17 +160,20 @@ class ExiftoolDaemon {
         if (!this.ready) return null;
 
         try {
-            await this.execute([
-                '-b', '-PreviewImage', '-w!', `${outputPath}/%f.jpg`, filePath,
-            ]);
-            const baseName = path.parse(filePath).name;
-            const previewPath = path.join(outputPath, `${baseName}.jpg`);
-            if (fs.existsSync(previewPath)) return previewPath;
-
-            await this.execute([
-                '-b', '-JpgFromRaw', '-w!', `${outputPath}/%f.jpg`, filePath,
-            ]);
-            if (fs.existsSync(previewPath)) return previewPath;
+            const hash = createHash('sha1').update(filePath);
+            try {
+                const { size, mtimeMs } = fs.statSync(filePath);
+                hash.update(':' + size + ':' + mtimeMs);
+            } catch {
+                // The path still isolates previews when metadata is unavailable.
+            }
+            const suffix = '-' + hash.digest('hex').slice(0, 16) + '.jpg';
+            const previewPath = path.join(outputPath, path.parse(filePath).name + suffix);
+            const pattern = path.join(outputPath.replace(/%/g, '%%'), '%f' + suffix);
+            for (const tag of ['-PreviewImage', '-JpgFromRaw']) {
+                await this.execute(['-b', tag, '-w!', pattern, filePath]);
+                if (fs.existsSync(previewPath)) return previewPath;
+            }
             return null;
         } catch (err) {
             console.error(`[Exiftool] Preview extraction failed for ${filePath}:`, err.message);
@@ -181,15 +215,10 @@ class ExiftoolDaemon {
     }
 
     stop() {
-        if (this.process) {
-            try {
-                this.process.stdin.write('-stay_open\nfalse\n');
-            } catch {
-                // Ignore shutdown errors.
-            }
-            this.process = null;
-            this.ready = false;
-        }
+        const error = new Error('Exiftool daemon stopped');
+        this._terminate();
+        this._finish(error);
+        for (const request of this.queue.splice(0)) request.reject(error);
     }
 }
 

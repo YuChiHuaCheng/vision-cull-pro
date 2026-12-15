@@ -98,11 +98,11 @@ export const Bridge = {
         };
     },
 
-    startProcess: (path, threshold, formatFilter, aiConfig) => {
+    startProcess: (path, threshold, formatFilter, aiConfig, taskId) => {
         if (window.electronAPI) {
-            window.electronAPI.startProcess(path, threshold, formatFilter, aiConfig);
+            window.electronAPI.startProcess(path, threshold, formatFilter, aiConfig, taskId);
         } else {
-            console.warn("Mock startProcess:", path, threshold, formatFilter, aiConfig);
+            console.warn("Mock startProcess:", path, threshold, formatFilter, aiConfig, taskId);
         }
     },
 

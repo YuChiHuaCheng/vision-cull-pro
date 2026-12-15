@@ -1,3 +1,4 @@
+const { createHash } = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -12,6 +13,14 @@ function createCacheService({ fsModule = fs, osModule = os, pathModule = path } 
             fsModule.mkdirSync(cacheDir, { recursive: true });
         }
         return cacheDir;
+    }
+
+    function ensureProjectCacheDir(projectPath) {
+        const absolute = pathModule.resolve(projectPath);
+        const hash = createHash('sha1').update(absolute).digest('hex').slice(0, 16);
+        const dir = pathModule.join(ensureCacheDir(), 'proj-' + hash);
+        fsModule.mkdirSync(dir, { recursive: true });
+        return dir;
     }
 
     function cleanupSessionCache() {
@@ -64,6 +73,7 @@ function createCacheService({ fsModule = fs, osModule = os, pathModule = path } 
 
     return {
         ensureCacheDir,
+        ensureProjectCacheDir,
         cleanupSessionCache,
         cleanupOrphanedCaches,
         getCacheInfo,

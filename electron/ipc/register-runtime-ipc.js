@@ -1,6 +1,6 @@
 const { BrowserWindow, dialog, ipcMain } = require('electron');
 
-function registerRuntimeIpc({ runtimeService }) {
+function registerRuntimeIpc({ runtimeService, onAuthorizeDirectory }) {
     ipcMain.handle('runtime:status', async () => runtimeService.getStatus());
     ipcMain.handle('runtime:cleanupCache', async () => runtimeService.cleanupCache());
     ipcMain.handle('runtime:openPath', async (event, target) => runtimeService.openPath(target));
@@ -14,10 +14,11 @@ function registerRuntimeIpc({ runtimeService }) {
             buttonLabel: '选择此文件夹',
         });
 
-        if (canceled) {
+        if (canceled || !filePaths?.[0]) {
             return { success: false, reason: '用户取消了选择' };
         }
 
+        onAuthorizeDirectory?.(filePaths[0]);
         return { success: true, path: filePaths[0] };
     });
 

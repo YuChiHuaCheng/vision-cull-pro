@@ -1,11 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import Header from '../shared/layout/Header';
 import Sidebar from '../shared/navigation/Sidebar';
 import ProjectOverviewPage from '../features/project-overview/ProjectOverviewPage';
 import PhotoCullingPage from '../features/photo-culling/PhotoCullingPage';
 import PreferencesPage from '../features/preferences/PreferencesPage';
 import { Bridge } from '../shared/bridge/electron-bridge';
-import { addProcessedFile, buildStats, mergeScanResult, resultMapFromScanResults } from '../shared/results/photo-results';
+import { buildStats, mergeScanResultsBatch, normalizeScanResult, resolveVerdict, resultMapFromScanResults, VERDICTS } from '../shared/results/photo-results';
 
 const STORAGE_KEYS = {
     theme: 'visioncull-theme',
@@ -13,6 +13,7 @@ const STORAGE_KEYS = {
 
 const DEFAULT_PREFERENCES = {
     general: {
+        shortcutScheme: 'lightroom',
         overviewSort: 'updated_desc',
         autoOpenOnImport: true,
         themeSyncMode: 'manual',
@@ -90,21 +91,20 @@ function mergeProjectMeta(project, patch = {}) {
     };
 }
 
-function projectMetaEquals(a, b) {
-    return a.id === b.id
-        && a.path === b.path
-        && a.name === b.name
-        && a.type === b.type
-        && a.status === b.status
-        && a.importedAt === b.importedAt
-        && a.dateLabel === b.dateLabel
-        && a.photoCount === b.photoCount
-        && a.processedCount === b.processedCount
-        && a.coverPreview === b.coverPreview
-        && a.updatedAt === b.updatedAt
-        && a.lastOpenedAt === b.lastOpenedAt
-        && a.directoryExists === b.directoryExists
-        && JSON.stringify(a.result || null) === JSON.stringify(b.result || null);
+function readManualEdits(saved) {
+    const photoMeta = { ...saved.photoMeta };
+    const overrides = {};
+    for (const [file, value] of Object.entries(saved.overrides || {})) {
+        if (typeof value === 'string') {
+            overrides[file] = value;
+        } else if (value) {
+            // Older projects stored stars and flags alongside the verdict.
+            const { starred, flagged, ...decision } = value;
+            if (starred || flagged) photoMeta[file] = { starred, flagged, ...photoMeta[file] };
+            if (decision.verdict && decision.verdict !== VERDICTS.UNKNOWN) overrides[file] = decision;
+        }
+    }
+    return { overrides, photoMeta };
 }
 
 function getResultScore(result) {
@@ -126,6 +126,21 @@ export default function App() {
     const [processedPhotos, setProcessedPhotos] = useState([]);
     const [selectedPhoto, setSelectedPhoto] = useState('');
     const [overrides, setOverrides] = useState({});
+    const [photoMeta, setPhotoMeta] = useState({});
+    const [storageError, setStorageError] = useState('');
+    const activeScanTaskIdRef = useRef(null);
+    const activeScanProjectRef = useRef(null);
+    const pendingUpdatesRef = useRef(null);
+    const clearPendingUpdates = () => {
+        clearTimeout(pendingUpdatesRef.current?.timer);
+        pendingUpdatesRef.current = null;
+    };
+    const pendingSave = useRef(null);
+    const lastSnapshot = useRef(null);
+    const [listing, setListing] = useState(null);
+    const [previewPaths, setPreviewPaths] = useState({});
+    const checkedListing = useRef(null);
+    const listedFiles = listing?.path === currentProjectPath ? listing.files : null;
     const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
     const [filterConfig, setFilterConfig] = useState(DEFAULT_FILTER_CONFIG);
     const [photoMetadata, setPhotoMetadata] = useState(null);
@@ -186,17 +201,17 @@ export default function App() {
     }, []);
 
     useEffect(() => {
-        if (!currentProjectPath) {
-            setScanResults([]);
-            setPhotoFiles([]);
-            setProcessedPhotos([]);
-            setSelectedPhoto('');
-            setOverrides({});
-            setPhotoMetadata(null);
-            setLoadedProjectPath('');
-            return;
+        if (activeScanTaskIdRef.current) {
+            activeScanTaskIdRef.current = null;
+            activeScanProjectRef.current = null;
+            Bridge.cancelProcess();
         }
-
+        setIsScanning(false);
+        setStatusMessage('等待执行指令...');
+        lastSnapshot.current = null;
+        setPhotoMeta({});
+        setPreviewPaths({});
+        setListing((prev) => prev?.path === currentProjectPath ? prev : null);
         let mounted = true;
         setLoadedProjectPath('');
         setScanResults([]);
@@ -206,6 +221,8 @@ export default function App() {
         setOverrides({});
         setPhotoMetadata(null);
 
+        if (!currentProjectPath) return;
+
         Bridge.getProjectState(currentProjectPath).then((savedProject) => {
             if (!mounted) return;
             if (!savedProject) {
@@ -213,18 +230,25 @@ export default function App() {
                 return;
             }
 
-            setScanResults(Array.isArray(savedProject.scanResults) ? savedProject.scanResults : []);
+            const savedResults = Array.isArray(savedProject.scanResults)
+                ? savedProject.scanResults.map(normalizeScanResult).filter(Boolean) : [];
+            setScanResults(savedResults);
+            setPreviewPaths(Object.fromEntries(savedResults.filter((item) => item.previewPath)
+                .map((item) => [item.fileName, item.previewPath])));
             const nextPhotoFiles = Array.isArray(savedProject.photoFiles)
                 ? savedProject.photoFiles
                 : (Array.isArray(savedProject.processedPhotos) ? savedProject.processedPhotos : []);
             setPhotoFiles(nextPhotoFiles);
             const nextProcessedPhotos = Array.isArray(savedProject.processedPhotos) ? savedProject.processedPhotos : [];
             setProcessedPhotos(nextProcessedPhotos);
-            setSelectedPhoto((prev) => {
-                if (prev && nextPhotoFiles.includes(prev)) return prev;
-                return nextPhotoFiles[0] || '';
+            const edits = readManualEdits(savedProject);
+            // A user can already be reviewing the directory while the saved project loads.
+            setOverrides((prev) => ({ ...edits.overrides, ...prev }));
+            setPhotoMeta((prev) => {
+                const merged = { ...edits.photoMeta };
+                for (const [file, meta] of Object.entries(prev)) merged[file] = { ...merged[file], ...meta };
+                return merged;
             });
-            setOverrides(savedProject.overrides && typeof savedProject.overrides === 'object' ? savedProject.overrides : {});
 
             const savedPreferences = savedProject.preferences;
             if (savedPreferences) {
@@ -253,75 +277,102 @@ export default function App() {
                 return mergeProjectMeta(project, savedProject.projectMeta);
             }));
             setLoadedProjectPath(currentProjectPath);
-        }).catch(() => {
+        }).catch((error) => {
             if (!mounted) return;
-            setScanResults([]);
-            setPhotoFiles([]);
-            setProcessedPhotos([]);
-            setSelectedPhoto('');
-            setOverrides({});
-            setPhotoMetadata(null);
-            setLoadedProjectPath(currentProjectPath);
+            setStorageError(`项目读取失败，已暂停保存（${currentProjectPath}）：${error?.message || '请重新打开项目'}`);
         });
 
+        return () => { mounted = false; };
+    }, [currentProjectPath]);
+
+    useEffect(() => {
+        if (activePage !== 'culling' || !currentProjectPath || listedFiles
+            || currentProjectPath.startsWith('/mock/') || !Bridge.isElectron()) return;
+        let cancelled = false;
+        Bridge.scanFiles(currentProjectPath, DEFAULT_FILTER_CONFIG.fileTypes).then((scan) => {
+            if (cancelled) return;
+            if (Array.isArray(scan?.files)) setListing({ path: currentProjectPath, files: scan.files });
+            else setStatusMessage(scan?.error || '读取照片目录失败');
+        }).catch(() => {
+            if (!cancelled) setStatusMessage('读取照片目录失败');
+        });
+        return () => { cancelled = true; };
+    }, [activePage, currentProjectPath, listedFiles]);
+
+    const visibleFiles = listedFiles || photoFiles;
+
+    // Flush the previous project's captured snapshot before loading another one.
+    useEffect(() => {
+        const flush = () => pendingSave.current?.save();
+        window.addEventListener('beforeunload', flush);
         return () => {
-            mounted = false;
+            window.removeEventListener('beforeunload', flush);
+            flush();
         };
     }, [currentProjectPath]);
 
     useEffect(() => {
-        if (!projectStateHydrated || !currentProjectPath || loadedProjectPath !== currentProjectPath || isScanning || !currentProject) return;
+        if (!projectStateHydrated || !currentProjectPath || loadedProjectPath !== currentProjectPath
+            || currentProject?.path !== currentProjectPath) return;
 
-        const resultsByFile = resultMapFromScanResults(scanResults);
-        const visiblePhotos = photoFiles.length ? photoFiles : processedPhotos;
-        const stats = buildStats(visiblePhotos, resultsByFile, overrides);
-        const totalPhotoCount = visiblePhotos.length || currentProject.photoCount || 0;
-        const analyzedCount = scanResults.length;
-        const nextStatus = analyzedCount === 0
-            ? currentProject.status
-            : (totalPhotoCount > 0 && analyzedCount >= totalPhotoCount ? 'completed' : currentProject.status);
-        const projectMeta = {
-            ...currentProject,
-            status: nextStatus,
-            processedCount: analyzedCount,
-            photoCount: totalPhotoCount,
-            updatedAt: new Date().toISOString(),
-            coverPreview: currentProject.coverPreview
-                || (scanResults[0]?.previewPath ? `local://${scanResults[0].previewPath}` : null)
-                || (visiblePhotos[0] ? `local://${currentProjectPath}/${visiblePhotos[0]}` : null),
-            result: {
-                selectedCount: stats.keep,
-                rejectedCount: stats.reject,
-                pendingCount: Math.max(0, stats.total - stats.keep - stats.reject),
-                averageScore: Math.round(scanResults.reduce((sum, item) => sum + getResultScore(item), 0) / Math.max(1, scanResults.length)),
-                retentionRate: stats.total ? Math.round((stats.keep / stats.total) * 100) : 0,
-            },
+        const save = async () => {
+            clearTimeout(pendingSave.current?.timer);
+            pendingSave.current = null;
+            const resultsByFile = resultMapFromScanResults(scanResults);
+            const visiblePhotos = listedFiles || (photoFiles.length ? photoFiles : processedPhotos);
+            const stats = buildStats(visiblePhotos, resultsByFile, overrides);
+            const unknown = visiblePhotos.filter((file) => resolveVerdict(file, resultsByFile, overrides) === VERDICTS.UNKNOWN).length;
+            const totalPhotoCount = visiblePhotos.length || currentProject.photoCount || 0;
+            const analyzedCount = scanResults.length;
+            const completed = totalPhotoCount > 0 && analyzedCount >= totalPhotoCount;
+            const nextStatus = isScanning ? 'processing' : completed ? 'completed' : 'not_started';
+            const projectMeta = {
+                ...currentProject,
+                status: nextStatus,
+                processedCount: analyzedCount,
+                photoCount: totalPhotoCount,
+                updatedAt: undefined,
+                coverPreview: currentProject.coverPreview
+                    || (scanResults[0]?.previewPath ? `local://${scanResults[0].previewPath}` : null)
+                    || (visiblePhotos[0] ? `local://${currentProjectPath}/${visiblePhotos[0]}` : null),
+                result: {
+                    selectedCount: stats.keep,
+                    rejectedCount: stats.reject,
+                    reviewCount: stats.review,
+                    failedCount: stats.failed - unknown,
+                    pendingCount: stats.review + unknown,
+                    averageScore: Math.round(scanResults.reduce((sum, item) => sum + getResultScore(item), 0) / Math.max(1, scanResults.length)),
+                    retentionRate: stats.total ? Math.round((stats.keep / stats.total) * 100) : 0,
+                },
+            };
+
+            const state = { projectMeta, preferences, filterConfig, photoFiles: visiblePhotos, processedPhotos, scanResults, overrides, photoMeta };
+            const snapshot = JSON.stringify(state);
+            if (lastSnapshot.current === snapshot) return;
+            lastSnapshot.current = snapshot;
+            projectMeta.updatedAt = new Date().toISOString();
+            try {
+                const saved = await Bridge.saveProjectState(currentProjectPath, state);
+                if (saved?.success === false) throw new Error(saved.error || saved.message || '写入失败');
+                setProjects((prev) => prev.map((project) => project === currentProject ? projectMeta : project));
+            } catch (error) {
+                if (lastSnapshot.current === snapshot) lastSnapshot.current = null;
+                setStorageError(`项目「${currentProject.name}」保存失败：${error?.message || '请检查磁盘空间和权限'}`);
+            }
         };
-
-        setProjects((prev) => prev.map((project) => {
-            if (project.id !== currentProject.id) return project;
-            return projectMetaEquals(project, projectMeta) ? project : projectMeta;
-        }));
-
-        void Bridge.saveProjectState(currentProjectPath, {
-            projectMeta,
-            preferences,
-            filterConfig,
-            photoFiles,
-            processedPhotos,
-            scanResults,
-            overrides,
-        });
-    }, [projectStateHydrated, loadedProjectPath, currentProjectPath, currentProject, isScanning, preferences, filterConfig, photoFiles, processedPhotos, scanResults, overrides]);
+        const timer = setTimeout(save, 300);
+        pendingSave.current = { timer, save };
+        return () => clearTimeout(timer);
+    }, [projectStateHydrated, loadedProjectPath, currentProjectPath, currentProject, isScanning, preferences, filterConfig, photoFiles, listedFiles, processedPhotos, scanResults, overrides, photoMeta]);
 
     useEffect(() => {
-        if (!currentProject || !selectedPhoto) {
+        if (!currentProjectPath || !selectedPhoto) {
             setPhotoMetadata(null);
             return;
         }
 
         let mounted = true;
-        const filePath = `${currentProject.path}/${selectedPhoto}`;
+        const filePath = `${currentProjectPath}/${selectedPhoto}`;
         Bridge.getPhotoMetadata(filePath).then((result) => {
             if (!mounted) return;
             setPhotoMetadata(result?.success ? result.metadata : null);
@@ -332,30 +383,72 @@ export default function App() {
         return () => {
             mounted = false;
         };
-    }, [currentProject, selectedPhoto]);
+    }, [currentProjectPath, selectedPhoto]);
 
     useEffect(() => {
-        if (photoFiles.length === 0) {
+        if (visibleFiles.length === 0) {
             setSelectedPhoto('');
             return;
         }
 
         setSelectedPhoto((prev) => {
-            if (prev && photoFiles.includes(prev)) return prev;
-            return photoFiles[0];
+            if (prev && visibleFiles.includes(prev)) return prev;
+            return visibleFiles[0];
         });
-    }, [photoFiles]);
+    }, [visibleFiles]);
 
     useEffect(() => {
         if (!Bridge.isElectron()) return;
 
+        const processed = new Set();
+        const matchesTask = (data) => activeScanTaskIdRef.current
+            && data.taskId === activeScanTaskIdRef.current
+            && data.projectPath === activeScanProjectRef.current
+            && data.projectPath === currentProjectPath;
+
+        const flush = () => {
+            const batch = pendingUpdatesRef.current;
+            clearPendingUpdates();
+            if (!batch || !matchesTask(batch)) return;
+            if (batch.previews.size) {
+                const paths = Object.fromEntries(batch.previews);
+                setPreviewPaths((prev) => ({ ...prev, ...paths }));
+            }
+            if (batch.message) setStatusMessage(batch.message);
+            if (!batch.results.size) return;
+            const results = [...batch.results.values()];
+            setScanResults((prev) => mergeScanResultsBatch(prev, results));
+            for (const name of batch.results.keys()) processed.add(name);
+            const names = [...processed];
+            setProcessedPhotos(names);
+            setSelectedPhoto((prev) => prev || names[0]);
+            setProjects((prev) => prev.map((project) => project.id === currentProjectId
+                ? { ...project, status: 'processing', processedCount: names.length } : project));
+        };
+
         const handleProcessUpdate = (data) => {
+            if (!matchesTask(data)) return;
+            if (['preview', 'progress', 'extracting'].includes(data.type)) {
+                if (!data.fileName) return;
+                const batch = pendingUpdatesRef.current ??= {
+                    taskId: data.taskId, projectPath: data.projectPath, timer: setTimeout(flush, 80),
+                    previews: new Map(), results: new Map(),
+                };
+                if (data.previewPath) batch.previews.set(data.fileName, data.previewPath);
+                if (data.type === 'progress') {
+                    batch.results.set(data.fileName, data);
+                    batch.message = `分析: ${data.fileName}`;
+                } else if (data.type === 'extracting') {
+                    batch.message = `提取预览: ${data.fileName} (${data.current}/${data.total})`;
+                }
+                return;
+            }
             if (data.type === 'start') {
+                clearPendingUpdates();
+                processed.clear();
                 setStatusMessage('开始分析...');
                 setProcessedPhotos([]);
-                setSelectedPhoto('');
                 setScanResults([]);
-                setOverrides({});
                 setIsScanning(true);
                 setProjects((prev) => prev.map((project) => (
                     project.id === currentProjectId
@@ -365,28 +458,11 @@ export default function App() {
                 return;
             }
 
-            if (data.type === 'extracting') {
-                setStatusMessage(`提取预览: ${data.fileName} (${data.current}/${data.total})`);
-                return;
-            }
-
-            if (data.type === 'progress') {
-                setScanResults((prev) => mergeScanResult(prev, data));
-                setProcessedPhotos((prev) => {
-                    const nextPhotos = addProcessedFile(prev, data.fileName);
-                    setSelectedPhoto((currentSelectedPhoto) => currentSelectedPhoto || data.fileName);
-                    return nextPhotos;
-                });
-                setStatusMessage(`分析: ${data.fileName}`);
-                setProjects((prev) => prev.map((project) => (
-                    project.id === currentProjectId
-                        ? { ...project, status: 'processing', processedCount: Math.min(project.photoCount || 0, (project.processedCount || 0) + 1) }
-                        : project
-                )));
-                return;
-            }
-
-            if (data.type === 'done') {
+            if (!['done', 'complete', 'cancelled', 'error'].includes(data.type)) return;
+            flush();
+            activeScanTaskIdRef.current = null;
+            activeScanProjectRef.current = null;
+            if (data.type === 'done' || data.type === 'complete') {
                 setIsScanning(false);
                 setStatusMessage('筛选完成，可继续人工复核');
                 return;
@@ -405,8 +481,11 @@ export default function App() {
         };
 
         Bridge.onProcessUpdate(handleProcessUpdate);
-        return () => Bridge.removeProcessUpdateListeners();
-    }, [currentProjectId]);
+        return () => {
+            clearPendingUpdates();
+            Bridge.removeProcessUpdateListeners();
+        };
+    }, [currentProjectId, currentProjectPath]);
 
     const toggleTheme = () => {
         setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
@@ -496,6 +575,7 @@ export default function App() {
         const target = projects.find((project) => project.id === projectId);
         if (!target) return;
 
+        if (target.path === currentProjectPath) await pendingSave.current?.save();
         await Bridge.deleteProjectState(target.path);
 
         setProjects((prev) => prev.filter((project) => project.id !== projectId));
@@ -517,6 +597,11 @@ export default function App() {
         if (!result?.success || !result.path) return;
 
         const scan = await Bridge.scanFiles(result.path, ['raw', 'jpg', 'png']);
+        if (!Array.isArray(scan?.files)) {
+            setStatusMessage(scan?.error || '读取照片目录失败');
+            return;
+        }
+        setListing({ path: result.path, files: scan.files });
         const knownProjects = targetProject
             ? [targetProject, ...projects.filter((project) => project.id !== targetProject.id)]
             : projects;
@@ -555,8 +640,6 @@ export default function App() {
         });
         setCurrentProjectId(updatedProject.id);
         setCurrentProjectPath(updatedProject.path);
-        resetProjectContext();
-        setPhotoFiles(Array.isArray(scan?.files) ? scan.files : []);
         setActivePage(shouldAutoOpenCulling ? 'culling' : 'overview');
         setStatusMessage(`已为 ${updatedProject.name} 导入 ${scan?.total || 0} 张照片`);
     };
@@ -617,11 +700,56 @@ export default function App() {
     };
 
     const handleStartScan = (path, threshold, formatFilter, aiConfig) => {
-        if (!currentProject) return;
-
+        if (!currentProject || path !== loadedProjectPath || path !== currentProjectPath || activeScanTaskIdRef.current) return;
+        if (!Bridge.isElectron()) {
+            setStatusMessage('请在桌面应用中启动扫描');
+            return;
+        }
+        const taskId = `scan-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        clearPendingUpdates();
+        activeScanTaskIdRef.current = taskId;
+        activeScanProjectRef.current = path;
         setStatusMessage('正在初始化...');
-        setCurrentProjectPath(path);
-        Bridge.startProcess(path, threshold, formatFilter, aiConfig);
+        setIsScanning(true);
+        try {
+            Bridge.startProcess(path, threshold, formatFilter, aiConfig, taskId);
+        } catch (error) {
+            clearPendingUpdates();
+            setStatusMessage(`无法启动扫描：${error.message}`);
+            setIsScanning(false);
+            activeScanTaskIdRef.current = null;
+            activeScanProjectRef.current = null;
+        }
+    };
+
+    const startBackgroundScan = useEffectEvent(() => {
+        const completed = resultMapFromScanResults(scanResults);
+        if (listedFiles.some((file) => !completed.has(file))) {
+            handleStartScan(currentProjectPath, filterConfig.scoreRange.max, DEFAULT_FILTER_CONFIG.fileTypes, null);
+        }
+    });
+
+    useEffect(() => {
+        if (!listedFiles?.length || loadedProjectPath !== currentProjectPath || !Bridge.isElectron()
+            || checkedListing.current === listing) return;
+        checkedListing.current = listing;
+        startBackgroundScan();
+    }, [listing, listedFiles, loadedProjectPath, currentProjectPath]);
+
+    const applyOverridesBatch = (patchOverrides) => {
+        setOverrides((prev) => {
+            const next = { ...prev };
+            for (const [name, value] of Object.entries(patchOverrides)) {
+                if (value == null) delete next[name];
+                else next[name] = value;
+            }
+            return next;
+        });
+    };
+
+    const setPhotoRating = (fileName, rating) => {
+        if (!fileName || !Number.isInteger(rating) || rating < 0 || rating > 5) return;
+        setPhotoMeta((prev) => ({ ...prev, [fileName]: { ...prev[fileName], rating } }));
     };
 
     const cullingConfig = useMemo(() => ({
@@ -631,6 +759,12 @@ export default function App() {
 
     return (
         <div className="h-screen overflow-hidden bg-page text-app-text">
+            {storageError && (
+                <div role="alert" className="fixed inset-x-4 top-3 z-[60] flex justify-between rounded-lg bg-danger px-4 py-3 text-sm text-white">
+                    {storageError}
+                    <button type="button" onClick={() => setStorageError('')}>关闭</button>
+                </div>
+            )}
             <Header theme={theme} toggleTheme={toggleTheme} runtimeStatus={runtimeStatus} />
 
             <div className="flex h-[calc(100vh-52px)] overflow-hidden">
@@ -651,6 +785,13 @@ export default function App() {
 
                     {activePage === 'culling' ? (
                         <PhotoCullingPage
+                            key={currentProjectPath}
+                            projectLoaded={loadedProjectPath === currentProjectPath}
+                            shortcutScheme={preferences.general.shortcutScheme}
+                            previewPaths={previewPaths}
+                            setPhotoRating={setPhotoRating}
+                            photoMeta={photoMeta}
+                            setPhotoMeta={setPhotoMeta}
                             projects={projects}
                             currentProject={currentProject}
                             currentProjectId={currentProjectId}
@@ -659,11 +800,11 @@ export default function App() {
                             config={cullingConfig}
                             onConfigChange={handleFilterConfigChange}
                             scanResults={scanResults}
-                            photos={photoFiles}
+                            photos={listedFiles || (loadedProjectPath === currentProjectPath ? photoFiles : [])}
                             selectedPhoto={selectedPhoto}
                             onSelectPhoto={setSelectedPhoto}
                             overrides={overrides}
-                            setOverrides={setOverrides}
+                            applyOverridesBatch={applyOverridesBatch}
                             onStartScan={handleStartScan}
                             isScanning={isScanning}
                             statusMessage={statusMessage}

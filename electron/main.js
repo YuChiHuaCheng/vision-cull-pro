@@ -1,5 +1,7 @@
 const { app, BrowserWindow, net, protocol, shell } = require('electron');
+const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const { ExiftoolDaemon } = require('./exiftool-daemon');
 const { createProjectStateStore } = require('./project-state');
 const { createAnalyticsService } = require('./services/analytics-service');
@@ -16,12 +18,17 @@ const { registerProjectIpc } = require('./ipc/register-project-ipc');
 const { registerRuntimeIpc } = require('./ipc/register-runtime-ipc');
 
 protocol.registerSchemesAsPrivileged([
-    { scheme: 'local', privileges: { bypassCSP: true, supportFetchAPI: true, secure: true } },
+    { scheme: 'local', privileges: { supportFetchAPI: true, secure: true } },
 ]);
 
 const cacheService = createCacheService();
 const exiftoolDaemon = new ExiftoolDaemon({ app, appDir: __dirname });
-const projectStateStore = createProjectStateStore({ app });
+const authorizedDirs = new Set();
+let projectDirs;
+const projectStateStore = createProjectStateStore({
+    app,
+    onProjectsChanged: () => { projectDirs = undefined; },
+});
 const runtimeService = createRuntimeService({ app, exiftoolDaemon, appDir: __dirname, cacheService, shellModule: shell });
 const photoMetadataService = createPhotoMetadataService({ exiftoolDaemon });
 const scanService = createScanService();
@@ -56,23 +63,71 @@ function createWindow() {
         mainWindow.loadURL(devServerUrl);
         mainWindow.webContents.openDevTools();
     } else {
-        mainWindow.loadFile(path.join(__dirname, 'dist', 'index.html'));
+        mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
     }
+}
+
+function insideDirectory(root, target) {
+    if (!root || !path.isAbsolute(root)) return false;
+    try {
+        const realRoot = fs.realpathSync(root);
+        const relative = path.relative(realRoot, target);
+        return relative && !relative.startsWith('..') && !path.isAbsolute(relative);
+    } catch {
+        return false;
+    }
+}
+
+function authorizeDirectory(dir) {
+    if (typeof dir !== 'string' || !dir || !path.isAbsolute(dir)) return;
+    authorizedDirs.add(path.normalize(dir));
+}
+
+function isAuthorized(target) {
+    for (const dir of authorizedDirs) {
+        if (insideDirectory(dir, target)) return true;
+    }
+
+    if (insideDirectory(cacheService.getCacheInfo().cacheDir, target)
+        || insideDirectory(app.getPath('userData'), target)) return true;
+
+    // Avoid parsing the full project JSON for every thumbnail. Writes invalidate this list.
+    projectDirs ??= projectStateStore.listProjects()
+        .map(project => project.projectPath || project.projectMeta?.path)
+        .filter(dir => typeof dir === 'string' && path.isAbsolute(dir));
+    return projectDirs.some(dir => insideDirectory(dir, target));
 }
 
 function registerLocalProtocol() {
     protocol.handle('local', (request) => {
-        let filePath = request.url.slice('local://'.length);
-        if (process.platform === 'win32' && filePath.startsWith('/')) {
-            filePath = filePath.slice(1);
+        const forbidden = () => new Response(null, { status: 403 });
+        try {
+            let filePath = decodeURIComponent(request.url.slice('local://'.length).split(/[?#]/, 1)[0]);
+            if (process.platform === 'win32') {
+                filePath = filePath.replace(/^\/(?=[a-z]:[\\/])/i, '');
+                if (!/^[a-z]:[\\/]/i.test(filePath)) return forbidden();
+            }
+            if (!path.isAbsolute(filePath) || filePath.split(/[\\/]/).includes('..')) return forbidden();
+
+            let target;
+            try {
+                target = fs.realpathSync(filePath);
+            } catch (error) {
+                if (error.code !== 'ENOENT') return forbidden();
+                const parent = fs.realpathSync(path.dirname(filePath));
+                const missing = path.join(parent, path.basename(filePath));
+                return isAuthorized(missing) ? new Response(null, { status: 404 }) : forbidden();
+            }
+            if (!isAuthorized(target) || !fs.statSync(target).isFile()) return forbidden();
+            return net.fetch(pathToFileURL(target).href);
+        } catch {
+            return forbidden();
         }
-        filePath = decodeURI(filePath);
-        return net.fetch(`file://${filePath}`);
     });
 }
 
 function registerIpc() {
-    registerRuntimeIpc({ runtimeService });
+    registerRuntimeIpc({ runtimeService, onAuthorizeDirectory: authorizeDirectory });
     registerProjectIpc({ projectStateStore });
     registerPhotoIpc({ photoMetadataService, scanService });
     registerProcessIpc({ processService });
