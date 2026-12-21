@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 const root = process.cwd();
 const pythonPath = join(root, '.venv', 'bin', 'python');
 const analyzerPath = join(root, 'python', 'analyzer.py');
-const defaultFixtureRoot = '/Users/dylanzeng/Desktop/vibe-project/test-photo-set';
+const defaultFixtureRoot = join(root, '..', 'test-photo-set');
 const fixtureRoot = process.argv[2] || defaultFixtureRoot;
 const threshold = Number(process.argv[3] || 200);
 const imageExts = new Set(['.jpg', '.jpeg', '.png']);

@@ -1,26 +1,23 @@
 import React from 'react';
-import { FolderOpen, Funnel, Settings, Aperture } from 'lucide-react';
+import { Aperture, FolderOpen, SlidersHorizontal, Sparkles } from 'lucide-react';
 
 const NAV_ITEMS = [
-    { key: 'overview', label: '项目总览', icon: FolderOpen },
-    { key: 'culling', label: '照片筛选', icon: Funnel },
-    { key: 'preferences', label: '偏好设置', icon: Settings },
+    { key: 'overview', label: '项目库', short: '项目', icon: FolderOpen },
+    { key: 'culling', label: '照片筛选', short: '选片', icon: Sparkles },
+    { key: 'preferences', label: '偏好设置', short: '设置', icon: SlidersHorizontal },
 ];
 
 export default function Sidebar({ activePage, onNavigate }) {
     return (
-        <aside className="w-[176px] shrink-0 border-r border-app-border bg-sidebar px-3 py-6 flex flex-col">
-            <div className="flex items-center gap-3 px-2">
-                <div className="h-10 w-10 rounded-2xl bg-accent text-accent-contrast flex items-center justify-center shadow-[0_10px_30px_rgba(0,0,0,0.12)]">
-                    <Aperture className="h-6 w-6" strokeWidth={1.8} />
-                </div>
-                <div>
-                    <div className="text-[14px] font-semibold tracking-[0.02em] text-app-text">光影选片</div>
-                    <div className="mt-0.5 text-[11px] text-app-text-secondary">本地选片</div>
-                </div>
+        <aside className="app-drag flex w-[56px] shrink-0 flex-col items-center border-r border-app-border bg-sidebar py-3">
+            <div
+                className="app-no-drag flex h-8 w-8 items-center justify-center rounded-md border border-app-border-strong bg-card text-accent"
+                title="VisionCull Pro"
+            >
+                <Aperture className="h-4 w-4" strokeWidth={1.8} />
             </div>
 
-            <nav className="mt-10 flex flex-col gap-2">
+            <nav className="app-no-drag mt-5 flex w-full flex-col items-center gap-1.5 px-1.5">
                 {NAV_ITEMS.map((item) => {
                     const Icon = item.icon;
                     const active = activePage === item.key;
@@ -29,20 +26,24 @@ export default function Sidebar({ activePage, onNavigate }) {
                         <button
                             key={item.key}
                             type="button"
+                            title={item.label}
+                            aria-current={active ? 'page' : undefined}
                             onClick={() => onNavigate(item.key)}
-                            className={`group flex h-12 items-center gap-3 rounded-2xl px-3 text-left transition-all ${
+                            className={`relative flex w-full flex-col items-center justify-center gap-1 rounded-md py-2 transition-colors ${
                                 active
-                                    ? 'bg-accent-soft text-accent shadow-[inset_0_0_0_1px_rgba(0,0,0,0.04)]'
-                                    : 'text-app-text-secondary hover:bg-card-soft hover:text-app-text'
+                                    ? 'bg-accent-soft/80 text-accent'
+                                    : 'text-app-text-tertiary hover:bg-card-soft hover:text-app-text'
                             }`}
                         >
-                            <Icon className="h-5 w-5" strokeWidth={active ? 2.2 : 1.9} />
-                            <span className="text-[14px] font-medium">{item.label}</span>
+                            {active && (
+                                <span className="absolute left-0 top-2 bottom-2 w-[2px] rounded-r bg-accent" />
+                            )}
+                            <Icon className="h-4 w-4" strokeWidth={active ? 2 : 1.7} />
+                            <span className="text-[10px] font-medium leading-none">{item.short}</span>
                         </button>
                     );
                 })}
             </nav>
-
         </aside>
     );
 }

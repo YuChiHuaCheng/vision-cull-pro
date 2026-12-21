@@ -26,6 +26,7 @@ class ExiftoolDaemon {
         this.process = null;
         this.stdoutBuffer = '';
         this.queue = [];
+        this.previewJobs = new Map();
         this.activeRequest = null;
         this.ready = false;
         this.available = false;
@@ -156,7 +157,17 @@ class ExiftoolDaemon {
         });
     }
 
-    async extractPreview(filePath, outputPath, fs) {
+    extractPreview(filePath, outputPath, fs) {
+        // The preview protocol and background analyzer can request the same RAW concurrently.
+        const key = JSON.stringify([filePath, outputPath]);
+        if (!this.previewJobs.has(key)) {
+            this.previewJobs.set(key, this._extractPreview(filePath, outputPath, fs)
+                .finally(() => this.previewJobs.delete(key)));
+        }
+        return this.previewJobs.get(key);
+    }
+
+    async _extractPreview(filePath, outputPath, fs) {
         if (!this.ready) return null;
 
         try {
@@ -169,6 +180,7 @@ class ExiftoolDaemon {
             }
             const suffix = '-' + hash.digest('hex').slice(0, 16) + '.jpg';
             const previewPath = path.join(outputPath, path.parse(filePath).name + suffix);
+            if (fs.existsSync(previewPath)) return previewPath;
             const pattern = path.join(outputPath.replace(/%/g, '%%'), '%f' + suffix);
             for (const tag of ['-PreviewImage', '-JpgFromRaw']) {
                 await this.execute(['-b', tag, '-w!', pattern, filePath]);

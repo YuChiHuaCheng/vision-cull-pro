@@ -9,11 +9,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     listProjects: () => ipcRenderer.invoke('state:listProjects'),
     getProjectState: (projectPath) => ipcRenderer.invoke('state:getProject', projectPath),
     saveProjectState: (projectPath, projectState) => ipcRenderer.invoke('state:saveProject', projectPath, projectState),
+    relinkProject: (...args) => ipcRenderer.invoke('state:relinkProject', ...args),
     deleteProjectState: (projectPath) => ipcRenderer.invoke('state:deleteProject', projectPath),
     getStorageInfo: () => ipcRenderer.invoke('state:getStorageInfo'),
     getPhotoMetadata: (filePath) => ipcRenderer.invoke('photo:getMetadata', filePath),
 
     selectFolder: () => ipcRenderer.invoke('dialog:openDirectory'),
+    resolveDroppedPath: (rawPath) => ipcRenderer.invoke('dialog:resolveDroppedPath', rawPath),
     selectExportDirectory: () => ipcRenderer.invoke('dialog:selectExportDirectory'),
 
     scanFiles: (path, formatFilter) => ipcRenderer.invoke('scan:files', path, formatFilter),

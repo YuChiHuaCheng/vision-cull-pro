@@ -273,9 +273,10 @@ def analyze_eye_state(img, face_bounds, face_mesh, onnx_pipeline):
     open_eyes = [item for item in eye_results if item['state'] == 'open']
     uncertain = [item for item in eye_results if item['state'] == 'uncertain']
 
-    if closed:
+    # A wink or conflicting eye predictions should never trigger automatic rejection.
+    if len(closed) == 2:
         state = 'closed'
-        confidence = max(item['confidence'] for item in closed)
+        confidence = min(item['confidence'] for item in closed)
     elif len(open_eyes) == 2:
         state = 'open'
         confidence = min(item['confidence'] for item in open_eyes)
@@ -386,11 +387,10 @@ def confident_blink(face):
     if face.get('eye_state') != 'closed':
         return False
     eyes = face.get('eye_results', [])
-    if len(eyes) == 2 and all(eye['state'] == 'closed' for eye in eyes):
-        return True
+    if eyes:
+        return len(eyes) == 2 and all(eye['state'] == 'closed' for eye in eyes)
     probs = [face.get('left_open_prob'), face.get('right_open_prob')]
-    valid = [p for p in probs if isinstance(p, (int, float)) and 0 <= p <= 1]
-    return bool(valid) and (min(valid) <= 0.25 or (len(valid) == 2 and max(valid) <= OCEC_CLOSED_THRESHOLD))
+    return all(isinstance(p, (int, float)) and 0 <= p <= OCEC_CLOSED_THRESHOLD for p in probs)
 
 
 def summarize_faces(response_faces, blur_threshold):

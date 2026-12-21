@@ -47,7 +47,7 @@ function isImage(filename, formatFilter = 'all') {
     if (allowJpg && JPG_EXTENSIONS.includes(ext)) return true;
     if (allowPng && PNG_EXTENSIONS.includes(ext)) return true;
 
-    return ALL_IMAGE_EXTENSIONS.includes(ext);
+    return false;
 }
 
 function deduplicateFiles(files) {
@@ -63,17 +63,20 @@ function deduplicateFiles(files) {
 }
 
 function listImageFiles(fs, targetPath, formatFilter = 'all') {
-    const allItems = fs.readdirSync(targetPath);
+    const normalizedFilter = normalizeFormatFilter(formatFilter);
+    const allItems = fs.readdirSync(targetPath, { withFileTypes: true });
     let files = [];
-
-    for (const item of allItems) {
-        const itemPath = path.join(targetPath, item);
-        if (fs.statSync(itemPath).isFile() && isImage(item, formatFilter)) {
-            files.push(item);
-        }
+    for (const entry of allItems) {
+        const item = typeof entry === 'string' ? entry : entry.name;
+        if (!isImage(item, normalizedFilter)) continue;
+        if (typeof entry === 'string' || entry.isSymbolicLink()) {
+            try {
+                if (!fs.statSync(path.join(targetPath, item)).isFile()) continue;
+            } catch { continue; }
+        } else if (!entry.isFile()) continue;
+        files.push(item);
     }
 
-    const normalizedFilter = normalizeFormatFilter(formatFilter);
     if (normalizedFilter.includes('all')) {
         files = deduplicateFiles(files);
     }

@@ -7,6 +7,9 @@
     "start": "NODE_ENV=development electron .",
     "dev:app": "node scripts/dev-app.mjs",
     "dev": "vite",
+    "test": "node --test scripts/review.test.mjs",
+    "test:desktop": "npm run build && electron scripts/desktop-smoke.cjs",
+    "bench:ui": "npm run build && electron scripts/benchmark-ui.cjs",
     "smoke": "node scripts/smoke.mjs",
     "eval:local": "node scripts/local-engine-eval.mjs",
     "build": "vite build",
@@ -41,6 +44,7 @@
       "!__pycache__${/*}",
       "!python${/*}",
       "!**/*.md",
+      "!reports/desktop-review/**/*",
       "!python/requirements.txt"
     ],
     "mac": {

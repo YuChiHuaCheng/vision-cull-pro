@@ -122,7 +122,14 @@ export function buildKeepBestBatchOverrides(groupsToApply, currentOverrides = {}
     let keptCount = 0;
     let rejectedCount = 0;
     let skippedLockedCount = 0;
+    let skippedGroupCount = 0;
     for (const group of groupsToApply) {
+        const best = currentOverrides[group.bestFileName];
+        if (best != null && (best.verdict ?? best) !== 'keep') {
+            // A locked rejection or review of the recommendation requires a human choice.
+            skippedGroupCount++;
+            continue;
+        }
         for (const fileName of group.files) {
             const prevOverride = Object.hasOwn(currentOverrides, fileName) ? currentOverrides[fileName] : undefined;
             if (prevOverride != null) {
@@ -136,5 +143,5 @@ export function buildKeepBestBatchOverrides(groupsToApply, currentOverrides = {}
             else rejectedCount++;
         }
     }
-    return { nextOverrides, changedFiles, keptCount, rejectedCount, skippedLockedCount };
+    return { nextOverrides, changedFiles, keptCount, rejectedCount, skippedLockedCount, skippedGroupCount };
 }

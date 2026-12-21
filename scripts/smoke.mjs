@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 const root = process.cwd();
 const pythonPath = join(root, '.venv', 'bin', 'python');
-const fixturePath = '/Users/dylanzeng/Desktop/vibe-project/test-photo-set/event_burst/IMG_0001_wedding_keep.jpg';
+const fixturePath = join(root, '..', 'test-photo-set', 'event_burst', 'IMG_0001_wedding_keep.jpg');
 
 function run(label, command, args, options = {}) {
     process.stdout.write(`\n[smoke] ${label}\n`);
@@ -31,6 +31,10 @@ run('electron script syntax', 'node', [
 
 for (const file of [
     'electron/file-types.js',
+    'electron/services/thumbnail-service.js',
+    'electron/services/export-worker.js',
+    'electron/services/process-service.js',
+    'electron/project-state.js',
     'electron/analyzer-runtime.js',
     'electron/exiftool-daemon.js',
     'scripts/dev-app.mjs',

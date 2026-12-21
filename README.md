@@ -31,16 +31,16 @@ event-photo-culler/
 
 ## 关键模块
 
-- [electron/main.js](/Users/dylanzeng/Desktop/vibe-project/event-photo-culler/electron/main.js)：Electron 主进程入口，负责窗口、协议、生命周期和装配。
+- [electron/main.js](./electron/main.js)：Electron 主进程入口，负责窗口、协议、生命周期和装配。
 - `electron/ipc/`：IPC 注册层。
 - `electron/services/`：扫描、元数据、处理、导出、缓存、分析运行时等本地能力。
-- [src/app/App.jsx](/Users/dylanzeng/Desktop/vibe-project/event-photo-culler/src/app/App.jsx)：渲染层应用入口。
+- [src/app/App.jsx](./src/app/App.jsx)：渲染层应用入口。
 - `src/features/project-overview/`：项目总览页。
 - `src/features/photo-culling/`：照片筛选页。
 - `src/features/preferences/`：偏好设置页。
 - `src/shared/bridge/`：renderer 访问 Electron 的桥接层。
 - `src/shared/results/`：筛选结果和判定逻辑。
-- [python/analyzer.py](/Users/dylanzeng/Desktop/vibe-project/event-photo-culler/python/analyzer.py)：本地 Python 图像分析器。
+- [python/analyzer.py](./python/analyzer.py)：本地 Python 图像分析器。
 
 ## 环境要求
 
@@ -105,19 +105,31 @@ npm run eval:local -- /path/to/photos 200
 
 当前本机已验证版本为 `13.58`。如果 exiftool 不可用，RAW 预览和 RAW 元数据读取会进入降级状态；JPG/PNG 筛选、人工复核、照片导出和 XMP sidecar 写入仍可继续。
 
+## 选片快捷键
+
+- 用 G 切换网格和单张，方向键移动，空格打开灯箱，Z 检查原始像素，F 轮流查看人脸。
+- 默认用 P 保留、U 复核、X 淘汰，1 到 5 设置星级，0 清除星级，B 切换旗标。判定后自动前进可在筛选面板关闭。
+- 按住 Shift 连选或用 Cmd/Ctrl 点选多张，再批量判定。Cmd/Ctrl + Z 撤销最近一次操作。
+- 按 C 进入双图对比，左右键选择操作侧，上下键切换候选帧，Z 同步放大。Esc 退出。
+- 筛选面板支持文件名、格式、最低星级、旗标和连拍组。筛选只改变工作台显示范围。全项目留最佳会先确认，并跳过推荐帧已被人工改判为复核或淘汰的组。
+
 ## 导出
 
 - 照片导出会按偏好设置选择输出位置，并在完成后返回输出目录。
-- XMP 写入支持保留 / 淘汰 / 全部，支持跳过或覆盖已有 XMP，并返回写入、跳过和失败数量。
+- 导出作用于整个项目。XMP 可选保留、复核、淘汰或全部已判定，默认跳过已有文件，也可以选择合并。多个同名照片共用一个旁车文件时优先采用 RAW 的判定。
 
 ## 验证
 
 ```bash
-npm run build
+npm test
 npm run smoke
+npm run test:desktop
+npm run bench:ui
 ```
 
-`npm run smoke` 当前会检查：
+`npm test` 覆盖筛选、连拍锁定、项目迁移、缓存和导出。`npm run test:desktop` 使用临时项目和样片副本验证 Electron 实际工作流，需要本地 Python 分析器和 ExifTool。`npm run bench:ui` 以一万条模拟记录测量按键到布局的耗时。桌面测试和基准使用相邻的 `../test-photo-set` 样片目录。
+
+`npm run smoke` 检查以下项目
 
 - Electron 主进程脚本语法
 - 若干 Electron 核心模块语法
@@ -133,7 +145,7 @@ npm run pack:win
 
 ## 设计参考
 
-- [UI/design.md](/Users/dylanzeng/Desktop/vibe-project/event-photo-culler/UI/design.md)
+- [UI/design.md](./UI/design.md)
 - `UI/白天模式/`
 - `UI/黑夜模式/`
 
@@ -141,8 +153,10 @@ npm run pack:win
 
 ## 工作文档
 
-- [docs/next-session-todo.md](/Users/dylanzeng/Desktop/vibe-project/event-photo-culler/docs/next-session-todo.md)：下一次开新对话时优先阅读的待办与交接文档
-- [docs/refactor-audit.md](/Users/dylanzeng/Desktop/vibe-project/event-photo-culler/docs/refactor-audit.md)：较早期的重构审计，部分结论已被后续实现覆盖
+- [桌面界面检查、截图和性能实测](reports/desktop-review/README.md)
+
+- [docs/next-session-todo.md](./docs/next-session-todo.md)：下一次开新对话时优先阅读的待办与交接文档
+- [docs/refactor-audit.md](./docs/refactor-audit.md)：较早期的重构审计，部分结论已被后续实现覆盖
 
 ## 当前工程约定
 

@@ -1,12 +1,14 @@
-const { app, BrowserWindow, net, protocol, shell } = require('electron');
+const { app, BrowserWindow, nativeImage, net, protocol, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
+const { isRAW, isImage } = require('./file-types');
+const { createThumbnailService } = require('./services/thumbnail-service');
 const { ExiftoolDaemon } = require('./exiftool-daemon');
 const { createProjectStateStore } = require('./project-state');
 const { createAnalyticsService } = require('./services/analytics-service');
 const { createCacheService } = require('./services/cache-service');
-const { createExportService } = require('./services/export-service');
+const { createExportQueue } = require('./services/export-worker');
 const { createPhotoMetadataService } = require('./services/photo-metadata-service');
 const { createProcessService } = require('./services/process-service');
 const { createRuntimeService } = require('./services/runtime-service');
@@ -38,17 +40,17 @@ const processService = createProcessService({
     exiftoolDaemon,
     cacheService,
 });
-const exportService = createExportService();
+const exportService = createExportQueue();
 const analyticsService = createAnalyticsService({ app });
 
 function createWindow() {
     const mainWindow = new BrowserWindow({
-        width: 1200,
-        height: 800,
-        minWidth: 1000,
+        width: 1360,
+        height: 860,
+        minWidth: 1080,
         minHeight: 700,
         titleBarStyle: 'hiddenInset',
-        backgroundColor: '#111111',
+        backgroundColor: '#050506',
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             nodeIntegration: false,
@@ -61,7 +63,9 @@ function createWindow() {
 
     if (isDev) {
         mainWindow.loadURL(devServerUrl);
-        mainWindow.webContents.openDevTools();
+        if (process.env.OPEN_DEVTOOLS === '1') {
+            mainWindow.webContents.openDevTools();
+        }
     } else {
         mainWindow.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
     }
@@ -99,7 +103,8 @@ function isAuthorized(target) {
 }
 
 function registerLocalProtocol() {
-    protocol.handle('local', (request) => {
+    const thumbnails = createThumbnailService(nativeImage);
+    protocol.handle('local', async (request) => {
         const forbidden = () => new Response(null, { status: 403 });
         try {
             let filePath = decodeURIComponent(request.url.slice('local://'.length).split(/[?#]/, 1)[0]);
@@ -118,7 +123,22 @@ function registerLocalProtocol() {
                 const missing = path.join(parent, path.basename(filePath));
                 return isAuthorized(missing) ? new Response(null, { status: 404 }) : forbidden();
             }
-            if (!isAuthorized(target) || !fs.statSync(target).isFile()) return forbidden();
+            if (!isAuthorized(target) || !isImage(target)) return forbidden();
+            const stat = await fs.promises.stat(target);
+            if (!stat.isFile()) return forbidden();
+            if (isRAW(target)) {
+                if (/[\r\n]/.test(target)) return forbidden();
+                const dir = cacheService.ensureProjectCacheDir(path.dirname(target));
+                target = await exiftoolDaemon.extractPreview(target, dir, fs);
+                if (!target || !insideDirectory(cacheService.getCacheInfo().cacheDir, fs.realpathSync(target))) {
+                    return new Response(null, { status: 404 });
+                }
+            }
+            if (request.url.endsWith('?thumb') && process.platform === 'darwin' && stat.size > 256 * 1024) {
+                const bytes = await thumbnails.get(target, stat, request.signal);
+                if (bytes) return new Response(bytes, { headers: { 'Content-Type': 'image/jpeg' } });
+                if (request.signal.aborted) return new Response(null, { status: 410 });
+            }
             return net.fetch(pathToFileURL(target).href);
         } catch {
             return forbidden();
@@ -148,7 +168,13 @@ app.whenReady().then(() => {
     });
 });
 
-app.on('before-quit', () => {
+let readyToQuit = false;
+app.on('before-quit', (event) => {
+    if (!readyToQuit) {
+        event.preventDefault();
+        exportService.idle().then(() => { readyToQuit = true; app.quit(); });
+        return;
+    }
     processService.cancelProcess();
     exiftoolDaemon.stop();
     cacheService.cleanupSessionCache();

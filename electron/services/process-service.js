@@ -611,7 +611,8 @@ async function runLocalProcess({
                 if (signal.aborted) return;
                 try {
                     result = await analyzer.analyze({
-                        req_id: `${taskId}:${index}`, file: previewPath, threshold: blurThreshold,
+                        // The inspector renders crops from normalized coordinates. Avoid embedding JPEGs in project JSON.
+                        req_id: `${taskId}:${index}`, file: previewPath, threshold: blurThreshold, include_faces: false,
                     });
                 } catch (error) {
                     if (signal.aborted) return;

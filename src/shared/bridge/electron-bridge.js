@@ -56,6 +56,9 @@ export const Bridge = {
         return { ...projectState, projectPath };
     },
 
+    relinkProject: async (from, to, projectMeta, files) =>
+        window.electronAPI?.relinkProject(from, to, projectMeta, files),
+
     deleteProjectState: async (projectPath) => {
         if (window.electronAPI) return await window.electronAPI.deleteProjectState(projectPath);
         return { success: true, projectPath };
@@ -79,6 +82,11 @@ export const Bridge = {
     selectFolder: async () => {
         if (window.electronAPI) return await window.electronAPI.selectFolder();
         return { success: true, path: "/mock/macOS/Photos/Event" };
+    },
+
+    resolveDroppedPath: async (rawPath) => {
+        if (window.electronAPI?.resolveDroppedPath) return await window.electronAPI.resolveDroppedPath(rawPath);
+        return rawPath ? { success: true, path: rawPath } : { success: false };
     },
 
     selectExportDirectory: async () => {

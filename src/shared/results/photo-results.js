@@ -120,3 +120,50 @@ export function buildXmpResults(files, resultsByFile, overrides = {}, photoMeta 
         };
     });
 }
+
+
+// Count machine decisions once. An edit only revisits the manually classified subset.
+export function indexDecisions(files, resultsByFile) {
+    const counts = { keep: 0, review: 0, reject: 0, failed: 0, unknown: 0, total: files.length };
+    const positions = new Map();
+    files.forEach((file, index) => {
+        positions.set(file, index);
+        counts[resolveVerdict(file, resultsByFile)]++;
+    });
+    return { counts, positions, resultsByFile };
+}
+
+export function countDecisions({ counts, positions, resultsByFile }, overrides) {
+    const next = { ...counts };
+    for (const file of Object.keys(overrides)) {
+        if (!positions.has(file)) continue;
+        next[resolveVerdict(file, resultsByFile)]--;
+        next[resolveVerdict(file, resultsByFile, overrides)]++;
+    }
+    return next;
+}
+
+const byName = new Intl.Collator('zh-CN', { numeric: true });
+export function orderPhotos(files, results, mode) {
+    if (mode === 'name') return files.slice().sort(byName.compare);
+    if (mode === 'time') {
+        return files.slice().sort((a, b) =>
+            (results.get(a)?.capturedAtMs ?? Infinity) - (results.get(b)?.capturedAtMs ?? Infinity));
+    }
+    return files;
+}
+
+export function stackPhotos(files, positions, groupByFile) {
+    const names = [];
+    const representatives = new Map();
+    for (const name of files) {
+        const group = groupByFile.get(name);
+        if (!group) names.push(name);
+        else if (!representatives.has(group)) {
+            const representative = positions.has(group.bestFileName) ? group.bestFileName : name;
+            representatives.set(group, representative);
+            names.push(representative);
+        }
+    }
+    return { names, representatives };
+}

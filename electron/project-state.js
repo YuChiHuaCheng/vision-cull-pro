@@ -44,7 +44,7 @@ function writeStore(fsModule, storePath, nextState) {
     const fd = fsModule.openSync(tempPath, 'wx', 0o600);
     try {
         try {
-            fsModule.writeFileSync(fd, JSON.stringify(nextState, null, 2), 'utf8');
+            fsModule.writeFileSync(fd, JSON.stringify(nextState), 'utf8');
             fsModule.fsyncSync?.(fd);
         } finally {
             fsModule.closeSync(fd);
@@ -63,6 +63,34 @@ function writeStore(fsModule, storePath, nextState) {
 function createProjectStateStore({ app, fsModule = fs, pathModule = path, onProjectsChanged }) {
     const storePath = pathModule.join(app.getPath('userData'), STORE_FILE);
 
+    // Only retain a parsed snapshot while the atomic store file is unchanged.
+    let cached, stamp;
+    function read() {
+        if (!fsModule.statSync) return readStore(fsModule, storePath);
+        const stat = fsModule.statSync(storePath, { throwIfNoEntry: false });
+        const version = stat && [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join('/');
+        if (version && version === stamp) return cached;
+        const state = readStore(fsModule, storePath);
+        stamp = state.corruptBackup ? null : version;
+        cached = state;
+        return state;
+    }
+
+    function commit(state) {
+        writeStore(fsModule, storePath, state);
+        cached = state;
+        const stat = fsModule.statSync?.(storePath, { throwIfNoEntry: false });
+        stamp = stat && [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join('/');
+        onProjectsChanged?.();
+    }
+
+    function summary(project) {
+        const { projectPath, projectMeta, updatedAt, importedAt } = project;
+        if (projectMeta) return withDirectoryStatus({ projectPath, projectMeta, updatedAt, importedAt });
+        const { scanResults, photoFiles, processedPhotos, overrides, photoMeta, ...legacy } = project;
+        return withDirectoryStatus(legacy);
+    }
+
     function withDirectoryStatus(projectState) {
         const projectPath = projectState?.projectPath || projectState?.projectMeta?.path || '';
         const photoCount = projectState?.projectMeta?.photoCount || projectState?.photoCount || 0;
@@ -78,17 +106,19 @@ function createProjectStateStore({ app, fsModule = fs, pathModule = path, onProj
 
     return {
         getAppState() {
-            const state = readStore(fsModule, storePath);
+            const state = read();
             return {
                 ...(state.corruptBackup && { corruptBackup: state.corruptBackup }),
                 recentProjectPath: state.recentProjectPath || '',
-                projects: Object.values(state.projects || {}).map(withDirectoryStatus),
+                preferences: state.projects[state.recentProjectPath]?.preferences,
+                projects: Object.values(state.projects || {}).map(summary),
+                storageInfo: { storePath, userDataPath: app.getPath('userData'), projectCount: Object.keys(state.projects).length },
             };
         },
 
         listProjects() {
-            const state = readStore(fsModule, storePath);
-            return Object.values(state.projects || {}).map(withDirectoryStatus).sort((a, b) => {
+            const state = read();
+            return Object.values(state.projects || {}).map(summary).sort((a, b) => {
                 const left = new Date(b?.updatedAt || b?.importedAt || 0).getTime();
                 const right = new Date(a?.updatedAt || a?.importedAt || 0).getTime();
                 return left - right;
@@ -97,7 +127,7 @@ function createProjectStateStore({ app, fsModule = fs, pathModule = path, onProj
 
         getProjectState(projectPath) {
             if (!projectPath) return null;
-            const state = readStore(fsModule, storePath);
+            const state = read();
             return state.projects[projectPath] ? withDirectoryStatus(state.projects[projectPath]) : null;
         },
 
@@ -106,16 +136,39 @@ function createProjectStateStore({ app, fsModule = fs, pathModule = path, onProj
                 throw new Error('projectPath is required');
             }
 
-            const state = readStore(fsModule, storePath);
+            const previous = read();
+            const state = { recentProjectPath: '', projects: { ...previous.projects } };
             state.recentProjectPath = projectPath;
             state.projects[projectPath] = {
                 ...projectState,
                 projectPath,
                 updatedAt: new Date().toISOString(),
             };
-            writeStore(fsModule, storePath, state);
-            onProjectsChanged?.();
+            commit(state);
             return state.projects[projectPath];
+        },
+
+        relinkProject(from, to, projectMeta, files) {
+            const previous = read();
+            if (!from || !to || previous.projects[to]) throw new Error('目标目录已有项目');
+            const original = previous.projects[from];
+            if (!from.startsWith('/mock/')) {
+                if (!original || fsModule.existsSync(from)) throw new Error('原目录状态已改变，请重新打开项目');
+                const names = new Set(files);
+                const originals = original.photoFiles || original.processedPhotos || [];
+                if (originals.length && !originals.some(name => names.has(name))) {
+                    throw new Error('未找到同名照片，请重新选择原项目目录或单独导入');
+                }
+            }
+            // Retain user decisions by filename. Recompute file-derived data at the new location.
+            const moved = {
+                ...original, projectPath: to, projectMeta, updatedAt: new Date().toISOString(),
+                photoFiles: files, processedPhotos: [], scanResults: [],
+            };
+            const projects = { ...previous.projects, [to]: moved };
+            delete projects[from];
+            commit({ projects, recentProjectPath: to });
+            return { success: true };
         },
 
         deleteProjectState(projectPath) {
@@ -123,18 +176,18 @@ function createProjectStateStore({ app, fsModule = fs, pathModule = path, onProj
                 throw new Error('projectPath is required');
             }
 
-            const state = readStore(fsModule, storePath);
+            const previous = read();
+            const state = { recentProjectPath: previous.recentProjectPath, projects: { ...previous.projects } };
             delete state.projects[projectPath];
             if (state.recentProjectPath === projectPath) {
                 state.recentProjectPath = '';
             }
-            writeStore(fsModule, storePath, state);
-            onProjectsChanged?.();
+            commit(state);
             return { success: true };
         },
 
         getStorageInfo() {
-            const state = readStore(fsModule, storePath);
+            const state = read();
             return {
                 storePath,
                 userDataPath: app.getPath('userData'),
