@@ -12,7 +12,7 @@ VisionCull Pro 是面向婚礼、活动和跟拍摄影师的离线选片工具�
 
 假设婚礼大合影连拍了八张。缩略图看起来几乎一样，放大才发现后排有人眨眼。你可以先看应用推荐的那一张，再对照其他候选，挑出焦点清楚、笑容也最自然的一张。
 
-1. **先看哪里可能有问题。** 在「项目」点「直接导入目录」，选中照片所在的文件夹。照片列出后就能开始选，后台逐张给出保留、复核或淘汰建议。切到「复核」，可以看到每张被标记的原因。
+1. **先看哪里可能有问题。** 在「项目」点「直接导入目录」，选中照片所在的文件夹。照片列出后就能开始选，后台逐张给出保留、复核或淘汰建议。切到「复核」里的「优先检查」，先看对焦和眼神。仅有曝光提示的照片可在「仅偏暗」和「仅偏亮」分批看。
 2. **逐个检查合影里的人。** 右侧列出检测到的人脸，标出睁眼、疑似闭眼、待确认和失焦情况。按 `F` 依次放大到对应位置。遇到眼睛被遮挡或左右眼判断不一致的照片，可以按 `U` 留到第二轮。
 3. **把最难选的两张放在一起。** 应用按拍摄时间和画面相似度整理连拍，结合清晰度、眼睛状态和曝光推荐一帧。在连拍组里按 `C`，左边显示推荐帧，用上下键切换右边的候选帧。按 `Z` 同步放大，拖到同一张脸上比较焦点和表情。
 4. **留下你真正想修的照片。** 按左右键选中一侧，按 `P` 保留、`X` 淘汰。也可以两张都留。**淘汰只做标记，原片仍在原目录。**
@@ -39,17 +39,26 @@ VisionCull Pro 是面向婚礼、活动和跟拍摄影师的离线选片工具�
 
 ## 实际能做到什么程度
 
-**初筛后还要看多少张？** 在一组 217 张 JPG 和 PNG 样片中，默认的「平衡模式」把 **108 张** 列入复核。你可以从这批照片开始，再回看关键时刻的淘汰建议。在「设置」里更换「默认评分预设」可以调整清晰度门槛。
+**先看哪几张？** 在同一组 217 张 JPG 和 PNG 样片中，平衡模式的复核量从 108 张降到 **96 张**。打开「复核」可以分三轮看完。
 
-| 质检模式 | 建议保留 | 建议复核 | 建议淘汰 |
+| 先看什么 | 张数 | 建议操作 |
+| --- | ---: | --- |
+| 优先检查 | 41 | 逐张确认焦点、眼睛和表情。手动标为复核或检测不完整的照片也会放在这里。 |
+| 仅偏暗 | 29 | 按 `G` 进网格，检查暗部是否保留了需要的细节。 |
+| 仅偏亮 | 26 | 留意脸部和婚纱高光，判断亮背景是否影响主体。 |
+
+**好照片会被误淘汰吗？** 仍有可能。v1.4.1 不会仅凭疑似闭眼建议淘汰。怀疑失焦时还会检查局部细节和对比度。这批样片里，22 张从复核转为保留，10 张从淘汰转为复核，包括一张被误判闭眼的睁眼人像。没有新增淘汰。
+
+| 版本与质检模式 | 建议保留 | 建议复核 | 建议淘汰 |
 | --- | ---: | ---: | ---: |
-| 宽松保留 | 34 | 112 | 71 |
-| **平衡模式** | **34** | **108** | **75** |
-| 严格保留 | 33 | 106 | 78 |
+| v1.4.0 平衡模式 | 34 | 108 | 75 |
+| v1.4.1 宽松保留 | 56 | 98 | 63 |
+| **v1.4.1 平衡模式** | **56** | **96** | **65** |
+| v1.4.1 严格保留 | 54 | 96 | 67 |
 
-平衡模式将 4 张标为模糊的样片全部列为淘汰，9 张标为曝光异常的样片全部列为复核。但在 26 张文件名标为应保留的样片里，也有 **4 张被建议淘汰**。样片包含同一原图的多个版本，文件名只是测试标签。这些结果不能用来估算真实婚礼的识别准确率。
+平衡模式下，4 张标为模糊的样片全部建议淘汰，9 张标为曝光异常的样片全部进入复核。26 张文件名带 `keep` 的样片中仍有 **4 张建议淘汰**。这组照片含同图派生版本，文件名不能替代摄影师判断，也无法据此估算真实婚礼的准确率。交付前建议回看关键时刻的淘汰建议。
 
-**等多久能看到建议？** 在 Apple M5 上，v1.4.0 从开始扫描到给出第一张建议用时 **9.6 秒**，完成 217 张用时 **18.1 秒**，均为三轮中位数。照片列出后即可手动选片。样片像素数中位数约为 171 万，这项测试不含 RAW 预览提取、界面显示和导出。
+**等多久能看到建议？** 在 Apple M5 上，上一版 v1.4.0 从开始扫描到给出第一张建议用时 **9.6 秒**，完成 217 张用时 **18.1 秒**，均为三轮中位数。照片列出后即可手动选片。样片像素数中位数约为 171 万，这项测试不含 RAW 预览提取、界面显示和导出。
 
 **连续选片时按键响应有多快？** 在同一台 Mac 上加载一万条模拟记录，按 `P` 保留并前进的界面响应时间中位数为 **3.5 毫秒**，方向键切图为 **3.0 毫秒**。计时截至读取下一次界面布局，未计入完整图片解码和屏幕呈现。
 
@@ -63,7 +72,7 @@ VisionCull Pro 是面向婚礼、活动和跟拍摄影师的离线选片工具�
 
 ## 下载与安装
 
-[v1.4.0][release] 已内置分析器、ONNX 模型和 ExifTool。安装后可以离线选片，无需另装 Python 或 Node.js。
+[v1.4.1][release] 已内置分析器、ONNX 模型和 ExifTool。安装后可以离线选片，无需另装 Python 或 Node.js。旧项目请点击「重新质检」应用新算法，手动判定会保留。
 
 | 平台 | 安装包 | 安装方法 |
 | --- | --- | --- |
@@ -81,13 +90,13 @@ VisionCull Pro 是面向婚礼、活动和跟拍摄影师的离线选片工具�
 **macOS 终端**
 
 ```bash
-shasum -a 256 VisionCull-Pro-1.4.0-macOS-arm64.dmg
+shasum -a 256 VisionCull-Pro-1.4.1-macOS-arm64.dmg
 ```
 
 **Windows PowerShell**
 
 ```powershell
-(Get-FileHash -Algorithm SHA256 .\VisionCull-Pro-1.4.0-Windows-x64.exe).Hash
+(Get-FileHash -Algorithm SHA256 .\VisionCull-Pro-1.4.1-Windows-x64.exe).Hash
 ```
 
 </details>
@@ -128,6 +137,7 @@ npm run dev:app
 | 命令 | 检查内容 |
 | --- | --- |
 | `npm test` | 格式筛选、连拍、项目迁移、缓存与导出等回归测试 |
+| `python -m unittest discover -s python` | 检查闭眼误判、合影焦点、局部细节和低对比度保护 |
 | `npm run smoke` | 主进程脚本语法、前端构建和分析器启动。缺少 `.venv/bin/python` 时跳过分析器 |
 | `npm run test:desktop` | 在临时项目中用样片副本验证选片、撤销、导出、XMP 和重新加载 |
 | `npm run bench:ui` | 用一万条模拟记录测量交互延迟 |
@@ -146,6 +156,7 @@ npm run dev:app
 npm ci
 npm test
 python -m pip install -r python/requirements.txt pyinstaller==6.16.0
+python -m unittest discover -s python
 python scripts/build-engine.py
 ```
 
@@ -164,7 +175,7 @@ macOS 执行 `npm run pack:mac`，Windows 执行 `npm run pack:win`。随后运�
 
 </details>
 
-[mac]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.4.0/VisionCull-Pro-1.4.0-macOS-arm64.dmg
-[win]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.4.0/VisionCull-Pro-1.4.0-Windows-x64.exe
-[release]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/tag/v1.4.0
-[sums]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.4.0/SHA256SUMS.txt
+[mac]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.4.1/VisionCull-Pro-1.4.1-macOS-arm64.dmg
+[win]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.4.1/VisionCull-Pro-1.4.1-Windows-x64.exe
+[release]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/tag/v1.4.1
+[sums]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.4.1/SHA256SUMS.txt
