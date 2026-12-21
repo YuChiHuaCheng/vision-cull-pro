@@ -113,7 +113,7 @@ npm run dev:app
 | `npm run bench:ui` | 用一万条模拟记录测量交互延迟 |
 | `npm run eval:local -- /path/to/photos 200` | 递归评测指定目录中的 JPG 和 PNG，清晰度阈值为 200 |
 
-桌面测试和界面基准依赖仓库外的 `../test-photo-set` 样片集，普通克隆不包含这些照片。本地评测会更新 `reports/local-engine-latest.json`。
+桌面测试和界面基准依赖仓库外的 `../test-photo-set` 样片集，普通克隆不包含这些照片。评测结果保存在本机的 `reports/local-engine-latest.json`，其中包含样片路径和文件名，Git 默认忽略此文件。
 
 </details>
 

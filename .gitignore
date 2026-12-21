@@ -19,3 +19,6 @@ coverage/
 .idea/
 .vscode/
 Thumbs.db
+
+# Local evaluation output includes machine-specific paths and sample names.
+/reports/local-engine-latest.json
