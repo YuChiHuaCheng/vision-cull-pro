@@ -171,7 +171,7 @@ function createProcessService({
     pathModule = path,
     spawnProcess = spawn,
     fetchImpl = net.fetch,
-    startupTimeoutMs = 20000,
+    startupTimeoutMs = app?.isPackaged ? 60000 : 20000,
     photoTimeoutMs = 30000,
 }) {
     let activeScan = null;
@@ -466,7 +466,7 @@ async function runAiProcess({
 }
 
 function createAnalyzer(command, spawnProcess, signal, startupTimeoutMs, photoTimeoutMs) {
-    const child = spawnProcess(command.executable, command.args);
+    const child = spawnProcess(command.executable, command.args, { windowsHide: true });
     const decoder = new StringDecoder('utf8');
     let buffer = '';
     let pending = null;

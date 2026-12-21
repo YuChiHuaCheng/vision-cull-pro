@@ -10,7 +10,11 @@ function commandExists(command) {
 }
 
 function resolveExiftoolPath({ app, appDir = __dirname, resourcesPath = process.resourcesPath }) {
-    if (app.isPackaged) return path.join(resourcesPath, 'bin', 'exiftool');
+    if (app.isPackaged) {
+        const binary = path.join(resourcesPath, 'bin', 'exiftool',
+            process.platform === 'win32' ? 'exiftool.exe' : 'exiftool');
+        return require('node:fs').existsSync(binary) ? binary : null;
+    }
     if (process.env.EXIFTOOL_PATH) return process.env.EXIFTOOL_PATH;
     const localToolPath = path.join(appDir, '..', '.local-tools', 'exiftool');
     if (commandExists(localToolPath)) return localToolPath;
@@ -48,7 +52,7 @@ class ExiftoolDaemon {
             return this.status();
         }
 
-        const child = spawn(exiftoolPath, ['-stay_open', 'true', '-@', '-']);
+        const child = spawn(exiftoolPath, ['-charset', 'filename=UTF8', '-stay_open', 'true', '-@', '-'], { windowsHide: true });
         this.process = child;
         this.available = true;
         this.ready = true;

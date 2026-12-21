@@ -425,7 +425,12 @@ def compute_dhash(gray):
 
 def process_image(img_path, blur_threshold, face_mesh, onnx_pipeline, include_faces=True):
     model_status = build_model_status(onnx_pipeline)
-    img = cv2.imread(img_path)
+    # OpenCV's Windows path handling can fail on non-ASCII file names.
+    if os.name == 'nt':
+        data = np.fromfile(img_path, dtype=np.uint8)
+        img = cv2.imdecode(data, cv2.IMREAD_COLOR) if data.size else None
+    else:
+        img = cv2.imread(img_path)
     if img is None:
         return decision('failed', '无法读取图片文件', model_status=model_status)
 
@@ -462,6 +467,9 @@ def process_image(img_path, blur_threshold, face_mesh, onnx_pipeline, include_fa
 
 
 def main():
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.reconfigure(encoding='utf-8')
     onnx_pipeline = OnnxVisionPipeline()
     if not onnx_pipeline.ready:
         print(f"MODEL_WARNING {onnx_pipeline.reason}", file=sys.stderr, flush=True)

@@ -1,6 +1,6 @@
 {
   "name": "vision-cull-pro",
-  "version": "1.1.1",
+  "version": "1.4.0",
   "description": "Local Event Photo Culler - local vision algorithms to discard blurred or closed-eye photos",
   "main": "electron/main.js",
   "scripts": {
@@ -13,8 +13,8 @@
     "smoke": "node scripts/smoke.mjs",
     "eval:local": "node scripts/local-engine-eval.mjs",
     "build": "vite build",
-    "pack:mac": "electron-builder --mac",
-    "pack:win": "electron-builder --win"
+    "pack:mac": "npm run build && electron-builder --mac --arm64 --publish never",
+    "pack:win": "npm run build && electron-builder --win --x64 --publish never"
   },
   "dependencies": {
     "lucide-react": "^0.576.0",
@@ -38,31 +38,47 @@
       "output": "release"
     },
     "files": [
-      "**/*",
-      "!venv311${/*}",
-      "!venv${/*}",
-      "!__pycache__${/*}",
-      "!python${/*}",
-      "!**/*.md",
-      "!reports/desktop-review/**/*",
-      "!python/requirements.txt"
+      "dist/**/*",
+      "electron/**/*",
+      "package.json",
+      "!node_modules/**/*"
     ],
     "mac": {
       "category": "public.app-category.photography",
       "target": [
         "dmg"
+      ],
+      "artifactName": "VisionCull-Pro-${version}-macOS-${arch}.${ext}",
+      "extraResources": [
+        {
+          "from": "node_modules/exiftool-vendored.pl/bin",
+          "to": "bin/exiftool"
+        }
       ]
     },
     "win": {
       "target": [
         "nsis"
+      ],
+      "artifactName": "VisionCull-Pro-${version}-Windows-${arch}.${ext}",
+      "extraResources": [
+        {
+          "from": "node_modules/exiftool-vendored.exe/bin",
+          "to": "bin/exiftool"
+        }
       ]
     },
     "extraResources": [
       {
-        "from": "dist/analyzer",
+        "from": "build/engine/analyzer",
         "to": "bin/analyzer"
       }
-    ]
+    ],
+    "electronDist": "node_modules/electron/dist",
+    "afterPack": "./scripts/sign-mac.cjs"
+  },
+  "optionalDependencies": {
+    "exiftool-vendored.exe": "13.58.0",
+    "exiftool-vendored.pl": "13.58.0"
   }
 }

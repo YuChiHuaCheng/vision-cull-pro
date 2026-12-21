@@ -35,7 +35,14 @@ app.once('browser-window-created', (_, window) => {
     }));
 });
 app.once('quit', () => fs.rmSync(root, { recursive: true, force: true }));
-require('../electron/main');
+if (process.env.CULL_RESOURCES) {
+    const resources = path.resolve(process.env.CULL_RESOURCES);
+    Object.defineProperty(process, 'resourcesPath', { value: resources });
+    Object.defineProperty(app, 'isPackaged', { value: true });
+    require(path.join(resources, 'app.asar', 'electron', 'main.js'));
+} else {
+    require('../electron/main');
+}
 
 async function run(window) {
     const web = window.webContents;

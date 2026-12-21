@@ -3,11 +3,15 @@ const path = require('path');
 
 function resolveAnalyzerCommand({ app, appDir, resourcesPath = process.resourcesPath }) {
     if (app.isPackaged) {
+        const executable = path.join(resourcesPath, 'bin', 'analyzer',
+            process.platform === 'win32' ? 'analyzer.exe' : 'analyzer');
+        const available = fs.existsSync(executable);
         return {
-            executable: path.join(resourcesPath, 'bin', 'analyzer'),
+            executable,
             args: [],
             mode: 'packaged',
-            available: true,
+            available,
+            reason: available ? null : '未找到内置分析器',
         };
     }
 

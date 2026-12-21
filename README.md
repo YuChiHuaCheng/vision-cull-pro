@@ -138,10 +138,17 @@ npm run bench:ui
 
 ## 打包
 
+在对应系统上使用 Python 3.11、Node.js 22 和各自的原生构建工具。macOS 使用 Apple Silicon，Windows 使用 x64。
+
 ```bash
-npm run pack:mac
-npm run pack:win
+npm ci
+python -m pip install -r python/requirements.txt pyinstaller==6.16.0
+python scripts/build-engine.py
+npm run pack:mac  # Windows 使用 npm run pack:win
+node scripts/verify-package.cjs
 ```
+
+产物位于 `release/`。GitHub Actions 的 Build and Release 流程先验证两个安装包，再生成 SHA-256 校验文件。手动运行并勾选 `create_draft` 会创建发布草稿。推送与 package.json 版本对应的 v 开头标签会触发正式发布。发布前同步更新 [版本说明](docs/release-notes.md)。
 
 ## 设计参考
 

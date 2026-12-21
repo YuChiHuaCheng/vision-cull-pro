@@ -121,3 +121,9 @@ test('XMP queue prioritizes RAW over duplicate JPEG and skips existing files by 
     assert.equal((await second).skipped, 1);
     assert.match(fs.readFileSync(path.join(dir, 'A.xmp'), 'utf8'), /Rating[^0-9]+4/);
 });
+
+test('photo URLs keep drive letters in the path and escape reserved characters', async () => {
+    const { photoUrl } = await load('../bridge/photo-url');
+    assert.equal(photoUrl('C:\\Photos #1\\a.jpg'), 'local:///C:/Photos%20%231/a.jpg');
+    assert.equal(photoUrl('/shot/a?b%.png'), 'local:///shot/a%3Fb%25.png');
+});

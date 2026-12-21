@@ -30,6 +30,7 @@ import {
 import CompareView from './CompareView';
 import VirtualFilmstrip from './VirtualFilmstrip';
 import { buildBurstGroups, buildKeepBestBatchOverrides } from '../../shared/results/burst-groups';
+import { photoUrl } from '../../shared/bridge/photo-url';
 import { Bridge } from '../../shared/bridge/electron-bridge';
 import { countDecisions, indexDecisions, orderPhotos, stackPhotos, buildXmpResults, resultMapFromScanResults, resolveVerdict, VERDICTS } from '../../shared/results/photo-results';
 
@@ -517,7 +518,7 @@ export default function PhotoCullingPage({
             // RAW previews are temporary. Resolve the original through the local protocol after restart.
             const preview = previewPaths[photo] || (inferPhotoType(photo) === 'RAW' ? null : result?.previewPath);
             const path = preview || `${currentProject?.path}/${photo}`;
-            return `local://${encodeURI(path).replaceAll('#', '%23').replaceAll('?', '%3F')}`;
+            return photoUrl(path);
         },
         [previewPaths, currentProject?.path]
     );

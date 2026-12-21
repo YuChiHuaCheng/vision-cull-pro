@@ -4,6 +4,7 @@ import Sidebar from '../shared/navigation/Sidebar';
 import ProjectOverviewPage from '../features/project-overview/ProjectOverviewPage';
 import PhotoCullingPage from '../features/photo-culling/PhotoCullingPage';
 import PreferencesPage from '../features/preferences/PreferencesPage';
+import { photoUrl } from '../shared/bridge/photo-url';
 import { Bridge } from '../shared/bridge/electron-bridge';
 import { buildStats, mergeScanResultsBatch, normalizeScanResult, resolveVerdict, resultMapFromScanResults, VERDICTS } from '../shared/results/photo-results';
 
@@ -64,7 +65,7 @@ function formatProjectDate(value) {
 }
 
 function createProjectModel(projectPath, existingProject) {
-    const folderName = projectPath.split('/').filter(Boolean).pop() || '未命名项目';
+    const folderName = projectPath.split(/[\\/]/).filter(Boolean).pop() || '未命名项目';
     const importedAt = existingProject?.importedAt || new Date().toISOString();
     return {
         id: createProjectId(projectPath),
@@ -388,7 +389,7 @@ export default function App() {
                 photoCount: totalPhotoCount,
                 updatedAt: undefined,
                 coverPreview: visiblePhotos[0]
-                    ? 'local://' + encodeURI(`${currentProjectPath}/${visiblePhotos[0]}`).replaceAll('#', '%23').replaceAll('?', '%3F') + '?thumb'
+                    ? photoUrl(`${currentProjectPath}/${visiblePhotos[0]}`) + '?thumb'
                     : currentProject.coverPreview,
                 result: {
                     selectedCount: stats.keep,
