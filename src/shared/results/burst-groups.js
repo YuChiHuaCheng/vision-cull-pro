@@ -18,7 +18,9 @@ export function hammingDistanceHex(hexA, hexB) {
     return distance;
 }
 
-const baseScores = { keep: 1000, review: 500, reject: 100, failed: 0 };
+// The eye, exposure and focus adjustments together range from -350 to +560.
+// Let them rank peers without allowing a rejected frame to displace a keeper.
+const baseScores = { keep: 3000, review: 2000, reject: 1000, failed: 0 };
 
 export function computeFrameQualityScore(result) {
     if (!result) return -1;
@@ -44,7 +46,7 @@ export function computeFrameQualityScore(result) {
     }
     return score + (Number.isFinite(sharpness)
         ? Math.min(300, Math.log1p(Math.max(0, sharpness)) * 45)
-        : typeof result.score === 'number' ? result.score : 0);
+        : Number.isFinite(result.score) ? Math.min(100, Math.max(0, result.score)) : 0);
 }
 
 export function buildBurstGroups(files, resultsByFile, options = {}) {

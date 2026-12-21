@@ -88,6 +88,18 @@ export function resolveVerdict(fileName, resultsByFile, overrides = {}) {
     return result ? scanVerdict(result) : VERDICTS.UNKNOWN;
 }
 
+// Call after resolving the review verdict. Mixed signals, manual decisions and
+// incomplete analyses stay in the priority queue, even if exposure is also flagged.
+export function reviewBucket(result, override) {
+    if (override || result?.verdict !== VERDICTS.REVIEW || !result.exposure?.needs_review) return 'priority';
+    const status = result.exposure.status;
+    if (status !== 'underexposed' && status !== 'overexposed') return 'priority';
+    const checks = result.engineResults || [];
+    return ['runtime', 'blink', 'focus'].every(id =>
+        checks.some(check => check.id === id && check.verdict === 'pass')
+    ) ? status : 'priority';
+}
+
 export function buildStats(files, resultsByFile, overrides = {}) {
     return files.reduce((stats, fileName) => {
         const verdict = resolveVerdict(fileName, resultsByFile, overrides);

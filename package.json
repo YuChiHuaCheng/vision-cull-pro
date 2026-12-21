@@ -1,7 +1,7 @@
 {
   "name": "vision-cull-pro",
-  "version": "1.4.0",
-  "description": "Local Event Photo Culler - local vision algorithms to discard blurred or closed-eye photos",
+  "version": "1.4.1",
+  "description": "Offline event photo culling with focus, eye state and exposure checks",
   "main": "electron/main.js",
   "scripts": {
     "start": "NODE_ENV=development electron .",

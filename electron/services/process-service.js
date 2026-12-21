@@ -70,8 +70,7 @@ function extractQualityNumber(reason = '', faces = []) {
     return match ? Number(match[1]) : null;
 }
 
-function deriveScore({ keep, reason, faces, threshold }) {
-    const quality = extractQualityNumber(reason, faces);
+function deriveScore({ keep, quality, threshold }) {
     if (Number.isFinite(quality) && threshold) {
         const normalized = Math.round((quality / threshold) * 72);
         const base = keep ? 26 : 8;
@@ -80,20 +79,19 @@ function deriveScore({ keep, reason, faces, threshold }) {
     return keep ? 78 : 36;
 }
 
-function buildLocalEngineResults({ verdict, reason, faces, score, threshold, modelStatus, exposure }) {
+function buildLocalEngineResults({ verdict, reason, faces, score, threshold, modelStatus, exposure, focus, quality }) {
     if (verdict === 'failed') {
         return [{ id: 'runtime', name: '本地分析', score: 0, verdict: 'fail', reason }];
     }
     const keep = verdict === 'keep';
-    const quality = extractQualityNumber(reason, faces);
-    const focusReason = Number.isFinite(quality)
+    const focusReason = focus?.reason || (Number.isFinite(quality)
         ? `清晰度 ${Math.round(quality)}，阈值 ${Math.round(threshold)}`
-        : reason || '未获得清晰度数值';
+        : reason || '未获得清晰度数值');
     const blinkCount = faces.filter((face) => face.is_blink).length;
     const uncertainEyeCount = faces.filter((face) => face.eye_state === 'uncertain').length;
     const faceCount = faces.length;
-    const focusVerdict = quality == null || quality >= threshold ? 'pass'
-        : (quality < threshold * (faceCount ? 0.45 : 0.35) ? 'fail' : 'review');
+    const focusVerdict = focus?.verdict ?? (quality == null || quality >= threshold ? 'pass'
+        : (quality < threshold * (faceCount ? 0.45 : 0.35) ? 'fail' : 'review'));
     const blinkRejected = verdict === 'reject' && blinkCount > 0 && blinkCount === faceCount && focusVerdict !== 'fail';
     const blinkVerdict = blinkRejected ? 'fail' : (blinkCount || uncertainEyeCount ? 'review' : 'pass');
     const blinkReason = faceCount
@@ -572,9 +570,14 @@ function localResult(result, threshold) {
     const faces = Array.isArray(result.faces) ? result.faces.filter(Boolean) : [];
     const modelStatus = result.model_status || null;
     const exposure = result.exposure || null;
-    const rawScore = Number.isFinite(result.score) ? result.score : deriveScore({ keep, reason, faces, threshold });
+    // Older analyzers only provided the variance in the reason or face list.
+    const quality = Number.isFinite(result.sharpness_score)
+        ? result.sharpness_score : extractQualityNumber(reason, faces);
+    const rawScore = Number.isFinite(result.score) ? result.score : deriveScore({ keep, quality, threshold });
     const score = verdict === 'failed' ? 0 : Math.min(rawScore, { keep: 100, review: 68, reject: 35 }[verdict]);
-    const engineResults = buildLocalEngineResults({ verdict, reason, faces, score, threshold, modelStatus, exposure });
+    const engineResults = buildLocalEngineResults({
+        verdict, reason, faces, score, threshold, modelStatus, exposure, focus: result.focus, quality,
+    });
     const scoreReason = summarizeScoreReason({ score, verdict, reason, engineResults });
     return {
         verdict, keep, needsReview, needs_review: needsReview, reason,

@@ -13,8 +13,8 @@ import { listImageFiles } from '../electron/file-types.js';
 // Load standalone renderer modules as ESM even on Node versions that assume .js is CommonJS.
 const load = name => import('data:text/javascript;base64,' +
     fs.readFileSync(new URL('../src/shared/results/' + name + '.js', import.meta.url)).toString('base64'));
-const { orderPhotos, indexDecisions, countDecisions, stackPhotos } = await load('photo-results');
-const { buildKeepBestBatchOverrides } = await load('burst-groups');
+const { orderPhotos, indexDecisions, countDecisions, stackPhotos, reviewBucket } = await load('photo-results');
+const { buildKeepBestBatchOverrides, buildBurstGroups } = await load('burst-groups');
 
 function fixture(t) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cull-check-'));
@@ -46,6 +46,36 @@ test('capture time and numeric order are stable and stacks respect the filtered 
     const group = { bestFileName: 'hidden' };
     assert.deepEqual(stackPhotos(names, new Map(names.map((n, i) => [n, i])),
         new Map([['p2', group], ['p1', group]])).names, ['p10', 'p2']);
+});
+
+test('exposure-only queues exclude hand picks, mixed signals and partial analyses', () => {
+    const result = {
+        verdict: 'review', exposure: { status: 'underexposed', needs_review: true },
+        engineResults: ['runtime', 'focus', 'blink'].map(id => ({ id, verdict: 'pass' })),
+    };
+    assert.equal(reviewBucket(result), 'underexposed');
+    result.exposure.status = 'overexposed';
+    assert.equal(reviewBucket(result), 'overexposed');
+    assert.equal(reviewBucket(result, { verdict: 'review' }), 'priority');
+    assert.equal(reviewBucket(undefined, 'review'), 'priority');
+    for (const engine of result.engineResults) {
+        engine.verdict = 'review';
+        assert.equal(reviewBucket(result), 'priority');
+        engine.verdict = 'pass';
+    }
+    result.engineResults.pop();
+    assert.equal(reviewBucket(result), 'priority');
+});
+
+test('burst recommendation respects the verdict before individual quality signals', () => {
+    const dhash = '0123456789abcdef';
+    for (const [better, worse] of [['keep', 'review'], ['review', 'reject']]) {
+        const frames = {
+            a: { dhash, verdict: worse, sharpnessScore: 2000, faces: [{ eye_state: 'open' }] },
+            b: { dhash, verdict: better, sharpnessScore: 80, faces: [{ eye_state: 'closed' }] },
+        };
+        assert.equal(buildBurstGroups(['a', 'b'], frames).groups[0].bestFileName, 'b');
+    }
 });
 
 test('keep best never rejects a whole group when the recommended frame is locked out', () => {

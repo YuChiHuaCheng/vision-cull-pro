@@ -91,6 +91,14 @@ def build_model_status(onnx_pipeline):
     }
 
 
+def usable_face(bounds, confidence, image_area):
+    # Below this scale an eye crop contains too few pixels to classify.
+    # Keep strong detections and subjects occupying a significant part of a small preview.
+    x1, y1, x2, y2 = bounds
+    return (min(x2 - x1, y2 - y1) >= 32 or confidence >= 0.85
+            or bounds_area(bounds) >= 0.001 * image_area)
+
+
 def face_blur_score(gray, bounds):
     x1, y1, x2, y2 = bounds
     face_roi = gray[y1:y2, x1:x2]
@@ -185,7 +193,7 @@ class OnnxVisionPipeline:
             })
 
         detections.sort(key=lambda item: (item['confidence'], bounds_area(item['bounds'])), reverse=True)
-        return detections[:MAX_FACES]
+        return detections
 
     def classify_eye(self, eye_crop):
         if not self.ready or eye_crop is None or eye_crop.size == 0:
@@ -227,6 +235,17 @@ def crop_bounds(img, bounds):
     return img[y1:y2, x1:x2]
 
 
+def combine_eye_evidence(eyes, ratios):
+    # Geometry can veto a contradictory prediction, never establish a blink on its own.
+    states = {eye['state'] for eye in eyes}
+    if len(eyes) == 2 and len(ratios) == 2:
+        if states == {'closed'} and max(ratios) < 0.25:
+            return 'closed', min(eye['confidence'] for eye in eyes)
+        if states == {'open'} and min(ratios) > 0.13:
+            return 'open', min(eye['confidence'] for eye in eyes)
+    return 'uncertain', 0.0
+
+
 def analyze_eye_state(img, face_bounds, face_mesh, onnx_pipeline):
     x1, y1, x2, y2 = face_bounds
     img_h, img_w = img.shape[:2]
@@ -259,7 +278,8 @@ def analyze_eye_state(img, face_bounds, face_mesh, onnx_pipeline):
     eye_pts = left_pts + right_pts
     eye_cx = x1 + sum(x for x, _ in eye_pts) / len(eye_pts)
     eye_cy = y1 + sum(y for _, y in eye_pts) / len(eye_pts)
-    ear = float((calculate_ear(left_pts) + calculate_ear(right_pts)) / 2.0)
+    ratios = (calculate_ear(left_pts), calculate_ear(right_pts))
+    ear = float(sum(ratios) / 2.0)
 
     eye_results = []
     for label, points in [('left', left_pts), ('right', right_pts)]:
@@ -269,23 +289,7 @@ def analyze_eye_state(img, face_bounds, face_mesh, onnx_pipeline):
         eye_result['eye'] = label
         eye_results.append(eye_result)
 
-    closed = [item for item in eye_results if item['state'] == 'closed']
-    open_eyes = [item for item in eye_results if item['state'] == 'open']
-    uncertain = [item for item in eye_results if item['state'] == 'uncertain']
-
-    # A wink or conflicting eye predictions should never trigger automatic rejection.
-    if len(closed) == 2:
-        state = 'closed'
-        confidence = min(item['confidence'] for item in closed)
-    elif len(open_eyes) == 2:
-        state = 'open'
-        confidence = min(item['confidence'] for item in open_eyes)
-    elif uncertain:
-        state = 'uncertain'
-        confidence = max(item['confidence'] for item in uncertain)
-    else:
-        state = 'uncertain'
-        confidence = 0.0
+    state, confidence = combine_eye_evidence(eye_results, ratios)
 
     return {
         'eye_center_norm': normalized_center(eye_cx, eye_cy),
@@ -362,7 +366,7 @@ def detect_haar_faces(gray):
         if not duplicate:
             unique.append(bounds)
 
-    return [{'bounds': bounds, 'confidence': 0.45, 'detector': 'haar'} for bounds in unique[:MAX_FACES]]
+    return [{'bounds': bounds, 'confidence': 0.45, 'detector': 'haar'} for bounds in unique]
 
 
 def decision(verdict, reason, faces=None, **details):
@@ -383,33 +387,71 @@ def apply_exposure_review(result, exposure):
     return result
 
 
-def confident_blink(face):
-    if face.get('eye_state') != 'closed':
-        return False
-    eyes = face.get('eye_results', [])
-    if eyes:
-        return len(eyes) == 2 and all(eye['state'] == 'closed' for eye in eyes)
-    probs = [face.get('left_open_prob'), face.get('right_open_prob')]
-    return all(isinstance(p, (int, float)) and 0 <= p <= OCEC_CLOSED_THRESHOLD for p in probs)
+def variance(channel):
+    return float(cv2.meanStdDev(channel)[1][0, 0] ** 2)
 
 
-def summarize_faces(response_faces, blur_threshold):
-    face_fms = [face['laplacian'] for face in response_faces if isinstance(face.get('laplacian'), (int, float))]
-    max_fm = max(face_fms, default=0)
-    closed = sum(face.get('eye_state') == 'closed' for face in response_faces)
-    uncertain = sum(face.get('eye_state') == 'uncertain' for face in response_faces)
+def scene_focus(gray, threshold):
+    # Signed 16-bit covers the full 8-bit Laplacian range without a float64 frame.
+    edges = cv2.Laplacian(gray, cv2.CV_16S)
+    score = variance(edges)
+    if score >= threshold:
+        return 'pass', score, f"全局清晰 (全局方差: {score:.1f})"
 
-    if face_fms and len(face_fms) == len(response_faces) and max_fm < blur_threshold * 0.45:
-        return decision('reject', f"所有人脸严重失焦 (最大人脸方差: {max_fm:.1f})", response_faces)
-    if closed and all(confident_blink(face) for face in response_faces):
-        return decision('reject', f"全部 {closed} 张人脸均高置信度闭眼", response_faces)
-    if max_fm < blur_threshold:
-        return decision('review', f"人物面部清晰度不足，建议复核 (人脸方差: {max_fm:.1f} < {blur_threshold})", response_faces)
+    # Check local detail only for weak frames. Use the same edge map so tile
+    # boundaries cannot introduce artificial detail.
+    tiles = sorted((variance(tile) for row in np.array_split(edges, 8)
+                    for tile in np.array_split(row, 8, axis=1) if tile.size), reverse=True)
+    detail = tiles[0]
+    stats = f"全局方差: {score:.1f}，局部最高: {detail:.1f}"
+    luma_variance = variance(gray)
+    if min(gray.shape) < 128 or luma_variance < 5 ** 2:
+        return 'review', score, f"可用细节过少，无法确认失焦 ({stats})"
+    if score >= threshold * 0.7 and tiles[1] >= threshold * 2:
+        return 'pass', score, f"多处细节清晰 ({stats})"
+    # Low contrast suppresses Laplacian variance quadratically. Only lower
+    # the rejection boundary, never the bar for a clear pass.
+    contrast = min(1.0, luma_variance / 32 ** 2)
+    if score < threshold * 0.35 * contrast and detail < threshold * 0.6 * contrast:
+        return 'fail', score, f"全局和局部均严重模糊 ({stats})"
+    return 'review', score, f"清晰度待确认 ({stats})"
+
+
+def assess_focus(gray, faces, threshold):
+    if not faces:
+        return scene_focus(gray, threshold)
+
+    # A sharp bystander must not mask a soft subject. Equally prominent faces
+    # all count for a pass, but every face must be soft for a rejection.
+    largest = max(face['area_ratio'] for face in faces)
+    score = min(face['laplacian'] for face in faces if face['area_ratio'] >= largest * 0.5)
+    if score >= threshold:
+        return 'pass', score, f"主体人脸清晰 (人脸方差: {score:.1f})"
+    if all(face['laplacian'] < threshold * 0.45 for face in faces):
+        scene, _, reason = scene_focus(gray, threshold)
+        if scene == 'fail':
+            return 'fail', score, f"人脸失焦，{reason}"
+    return 'review', score, f"主体人脸清晰度待确认 (人脸方差: {score:.1f})"
+
+
+def assess_photo(gray, faces, threshold, small_regions=()):
+    focus, score, reason = assess_focus(gray, faces, threshold)
+    # Small, weak detections cannot tell us about eye state. A sharp patch
+    # this small can still be lost in an 8x8 grid, so give it a veto on rejection.
+    if focus == 'fail' and any(face_blur_score(gray, box) >= threshold * 0.45 for box in small_regions):
+        focus, reason = 'review', '画面偏软，局部仍有细节，建议确认主体焦点'
+    details = {'focus': {'verdict': focus, 'reason': reason}, 'sharpness_score': round(score, 2)}
+    if focus == 'fail':
+        return decision('reject', reason, faces, **details)
+    if focus == 'review':
+        return decision('review', reason, faces, **details)
+    closed = sum(face['eye_state'] == 'closed' for face in faces)
+    uncertain = sum(face['eye_state'] == 'uncertain' for face in faces)
     if closed:
-        return decision('review', f"检测到 {closed} 张人脸疑似闭眼，建议人工复核", response_faces)
+        return decision('review', f"检测到 {closed} 张人脸疑似闭眼，建议人工复核", faces, **details)
     if uncertain:
-        return decision('review', f"检测到 {uncertain} 张人脸眼部状态不确定，建议人工复核", response_faces)
-    return decision('keep', f"人物对焦清晰且未闭眼 (人脸方差: {max_fm:.0f})", response_faces)
+        return decision('review', f"检测到 {uncertain} 张人脸眼部状态不确定，建议人工复核", faces, **details)
+    return decision('keep', reason, faces, **details)
 
 
 def compute_dhash(gray):
@@ -442,26 +484,23 @@ def process_image(img_path, blur_threshold, face_mesh, onnx_pipeline, include_fa
     if not detections and not onnx_pipeline.ready:
         detections = detect_haar_faces(gray)
 
-    if detections:
-        faces = [
-            build_face_result(img, gray, detection, face_mesh, blur_threshold, onnx_pipeline, include_faces)
-            for detection in detections
-        ]
-        result = summarize_faces(faces, blur_threshold)
-        fm = max(face['laplacian'] for face in faces)
-    else:
-        fm = float(cv2.Laplacian(gray, cv2.CV_64F).var())
-        if fm < blur_threshold * 0.35:
-            verdict, reason = 'reject', '无人物且全局严重模糊'
-        elif fm < blur_threshold:
-            verdict, reason = 'review', '无人物且全局清晰度不足，建议复核'
-        else:
-            verdict, reason = 'keep', '未检测到人脸，全局清晰'
-        result = decision(verdict, f"{reason} (全局方差: {fm:.1f})")
+    subjects, small_regions = [], []
+    for detection in detections:
+        bounds = detection['bounds']
+        if usable_face(bounds, detection['confidence'], gray.size):
+            subjects.append(detection)
+            if len(subjects) == MAX_FACES:
+                break
+        elif len(small_regions) < MAX_FACES:
+            small_regions.append(bounds)
+    faces = [
+        build_face_result(img, gray, detection, face_mesh, blur_threshold, onnx_pipeline, include_faces)
+        for detection in subjects
+    ]
+    result = assess_photo(gray, faces, blur_threshold, small_regions)
     img_h, img_w = img.shape[:2]
     result['image_size'] = {'width': int(img_w), 'height': int(img_h)}
     result['dhash'] = dhash
-    result['sharpness_score'] = round(float(fm), 2)
     result['model_status'] = model_status
     return apply_exposure_review(result, exposure)
 

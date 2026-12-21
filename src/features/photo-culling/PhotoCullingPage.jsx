@@ -32,7 +32,7 @@ import VirtualFilmstrip from './VirtualFilmstrip';
 import { buildBurstGroups, buildKeepBestBatchOverrides } from '../../shared/results/burst-groups';
 import { photoUrl } from '../../shared/bridge/photo-url';
 import { Bridge } from '../../shared/bridge/electron-bridge';
-import { countDecisions, indexDecisions, orderPhotos, stackPhotos, buildXmpResults, resultMapFromScanResults, resolveVerdict, VERDICTS } from '../../shared/results/photo-results';
+import { countDecisions, indexDecisions, orderPhotos, stackPhotos, buildXmpResults, resultMapFromScanResults, resolveVerdict, reviewBucket, VERDICTS } from '../../shared/results/photo-results';
 
 function statusLabel(verdict) {
     if (verdict === VERDICTS.KEEP) return '保留';
@@ -395,6 +395,7 @@ export default function PhotoCullingPage({
     const [isLightboxOpen, setIsLightboxOpen] = useState(false);
 
     const [verdictFilter, setVerdictFilter] = useState('all');
+    const [reviewFilter, setReviewFilter] = useState('all');
     const [autoAdvance, setAutoAdvance] = useState(() => localStorage.getItem('visioncull-advance') !== 'off');
     useEffect(() => { localStorage.setItem('visioncull-advance', autoAdvance ? 'on' : 'off'); }, [autoAdvance]);
     const keys = shortcutScheme === 'kjl' ? shortcutKeys.kjl : shortcutKeys.lightroom;
@@ -465,9 +466,18 @@ export default function PhotoCullingPage({
     const index = useMemo(() => indexDecisions(sorted, resultsByFile), [sorted, resultsByFile]);
     const stats = useMemo(() => countDecisions(index, overrides), [index, overrides]);
     const { unknown: unknownCount, failed: failedOnlyCount } = stats;
-    const orderedPhotos = useMemo(() => verdictFilter === 'all' ? sorted : sorted.filter(
+    const filteredPhotos = useMemo(() => verdictFilter === 'all' ? sorted : sorted.filter(
         file => resolveVerdict(file, resultsByFile, overrides) === verdictFilter
     ), [sorted, verdictFilter, resultsByFile, overrides]);
+    const reviewQueues = useMemo(() => {
+        if (verdictFilter !== VERDICTS.REVIEW) return null;
+        const queues = { all: filteredPhotos, priority: [], underexposed: [], overexposed: [] };
+        for (const file of filteredPhotos) {
+            queues[reviewBucket(resultsByFile.get(file), overrides[file])].push(file);
+        }
+        return queues;
+    }, [filteredPhotos, verdictFilter, resultsByFile, overrides]);
+    const orderedPhotos = reviewQueues ? reviewQueues[reviewFilter] : filteredPhotos;
     const positions = useMemo(() => orderedPhotos === sorted ? index.positions
         : new Map(orderedPhotos.map((name, i) => [name, i])), [orderedPhotos, sorted, index]);
     const activeIndex = positions.get(selectedPhoto) ?? (orderedPhotos.length ? 0 : -1);
@@ -586,6 +596,7 @@ export default function PhotoCullingPage({
 
     const resetFilters = () => {
         setMinRating(0);
+        setReviewFilter('all');
         setBurstOnly(false);
         setFlaggedOnly(false);
         setSortMode('time');
@@ -747,7 +758,9 @@ export default function PhotoCullingPage({
         }
         if (comparison) return;
         const nextVerdict = verdict || resolveVerdict(fileName, resultsByFile);
-        const leavesFilter = verdictFilter !== 'all' && nextVerdict !== verdictFilter;
+        const leavesFilter = (verdictFilter !== 'all' && nextVerdict !== verdictFilter)
+            || (reviewQueues && reviewFilter !== 'all'
+                && reviewBucket(resultsByFile.get(fileName), verdict) !== reviewFilter);
         if ((autoAdvance && verdict) || leavesFilter) {
             const next = orderedPhotos[activeIndex + 1] || (leavesFilter && orderedPhotos[activeIndex - 1]);
             if (next) { lastAnchorRef.current = null; onSelectPhoto(next); }
@@ -788,6 +801,10 @@ export default function PhotoCullingPage({
             verdict = resolveVerdict(fileName, resultsByFile, { [fileName]: prevOverride });
         }
         if (verdictFilter !== 'all' && verdict !== verdictFilter) setVerdictFilter('all');
+        if (reviewQueues && reviewFilter !== 'all' && entry.type === 'verdict'
+            && reviewBucket(resultsByFile.get(fileName), prevOverride) !== reviewFilter) {
+            setReviewFilter('all');
+        }
         if ((rating || 0) < minRating) setMinRating(0);
         onSelectPhoto(fileName);
     };
@@ -1101,7 +1118,7 @@ export default function PhotoCullingPage({
                                 key={tab.key}
                                 type="button"
                                 aria-pressed={active}
-                                onClick={() => setVerdictFilter(tab.key)}
+                                onClick={() => { setVerdictFilter(tab.key); setReviewFilter('all'); }}
                                 className={`inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2 text-[11px] font-medium transition-colors ${
                                     active
                                         ? 'bg-white/[0.11] text-white'
@@ -1439,6 +1456,19 @@ export default function PhotoCullingPage({
                     </div>
                 </div>
             </div>
+
+            {reviewQueues && !comparison && (
+                <div role="group" aria-label="按复核原因筛选" className="mt-1.5 flex shrink-0 items-center gap-1.5 px-2 text-xs text-app-text-secondary">
+                    {Object.entries({ all: '全部复核', priority: '优先检查', underexposed: '仅偏暗', overexposed: '仅偏亮' }).map(([key, label]) => (
+                        <button key={key} type="button" aria-pressed={reviewFilter === key}
+                            onClick={() => setReviewFilter(key)}
+                            className={`toolbar-chip ${reviewFilter === key ? 'toolbar-chip-active' : ''}`}>
+                            {label} <span className="tabular-nums">{reviewQueues[key].length}</span>
+                        </button>
+                    ))}
+                    <span className="ml-2 truncate">优先检查包含对焦、眼态、手动复核和检测不完整的照片</span>
+                </div>
+            )}
 
             {(hasSecondaryFilter || (!isScanning && /错误|失败|中断/.test(statusMessage))) && (
                 <div className="mt-1.5 flex shrink-0 items-center gap-3 px-2 text-xs text-app-text-secondary" role="status">

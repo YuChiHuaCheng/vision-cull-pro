@@ -35,6 +35,8 @@ try {
     assert.equal(result.req_id, 1);
     assert.equal(result.model_status.onnx_ready, true, result.reason);
     assert.equal(result.image_size.width, 640);
+    assert.equal(result.verdict, 'review', 'A featureless preview must not be rejected');
+    assert.equal(result.focus.verdict, 'review');
     console.log('Packaged resources, ExifTool and ONNX engine passed', result.model_status);
 } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

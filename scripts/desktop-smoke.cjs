@@ -95,6 +95,24 @@ async function run(window) {
     assert.ok(!scan.some(item => item.verdict === 'failed'));
     console.log('scan', total, scan.map(item => item.verdict));
     await until(() => js('document.querySelector("main img")?.naturalWidth > 0'), 'preview');
+    const portrait = scan.find(item => item.fileName === 'IMG_0103_portrait_png.png');
+    if (portrait) {
+        assert.equal(portrait.verdict, 'review');
+        assert.equal(portrait.engineResults.find(check => check.id === 'focus').verdict, 'pass');
+        assert.equal(portrait.engineResults.find(check => check.id === 'blink').verdict, 'review');
+    }
+    await click('复核');
+    await click('仅偏暗');
+    await until(async () => (await body()).includes('IMG_0005_wedding_underexposed'), 'exposure queue');
+    await shot('08-exposure');
+    await key('p');
+    await wait(450);
+    assert.equal(readState().overrides['IMG_0005_wedding_underexposed.jpg'].verdict, 'keep');
+    await key('z', true);
+    await click('优先检查');
+    await until(async () => (await body()).includes('IMG_0006_event_crowd') ||
+        (await body()).includes('IMG_010'), 'priority queue');
+    await click('全部');
     await key('g');
     await until(() => js('[...document.querySelectorAll("main img")].filter(i => i.naturalWidth).length >= 3'), 'grid');
     console.log('thumbnails', await js('[...document.querySelectorAll("main img")].map(i=>i.naturalWidth)'));
