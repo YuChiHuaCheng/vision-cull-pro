@@ -464,6 +464,40 @@ def variance(channel):
     return float(cv2.meanStdDev(channel)[1][0, 0] ** 2)
 
 
+def tile_detail(edges):
+    return sorted((variance(tile) for row in np.array_split(edges, 8)
+                   for tile in np.array_split(row, 8, axis=1) if tile.size), reverse=True)
+
+
+def fine_edge_ratio(gray, laplacian_variance):
+    gradient = sum(variance(cv2.Sobel(gray, cv2.CV_16S, i, 1 - i)) for i in (0, 1))
+    return laplacian_variance / gradient if gradient > 0 else 0
+
+
+def half_scale_focus(gray, threshold, contrast):
+    # Only large previews have enough resolution for a second observation.
+    # Broad transitions can look strong when reduced. Require fine edges too,
+    # and two separate tiles so a single sharp corner cannot pass a frame.
+    h, w = gray.shape
+    if min(h, w) < 512 or max(h, w) < 1200:
+        return None
+    small = cv2.resize(gray, (w // 2, h // 2), interpolation=cv2.INTER_AREA)
+    edges = cv2.Laplacian(small, cv2.CV_16S)
+    score = variance(edges)
+    if score < threshold * 0.2 * contrast:
+        return None
+    ratio = fine_edge_ratio(small, score)
+    if ratio < 0.01:
+        return None
+    second = tile_detail(edges)[1]
+    if second < threshold * 0.6 * contrast:
+        return None
+    # Contrast compensation can veto rejection, never lower the pass bar.
+    if score >= threshold * 0.7 and second >= threshold * 2 and ratio >= 0.025:
+        return 'pass'
+    return 'review'
+
+
 def scene_focus(gray, threshold, low_light=False):
     # Signed 16-bit covers the full 8-bit Laplacian range without a float64 frame.
     edges = cv2.Laplacian(gray, cv2.CV_16S)
@@ -473,8 +507,7 @@ def scene_focus(gray, threshold, low_light=False):
 
     # Check local detail only for weak frames. Use the same edge map so tile
     # boundaries cannot introduce artificial detail.
-    tiles = sorted((variance(tile) for row in np.array_split(edges, 8)
-                    for tile in np.array_split(row, 8, axis=1) if tile.size), reverse=True)
+    tiles = tile_detail(edges)
     detail = tiles[0]
     stats = f"全局方差: {score:.1f}，局部最高: {detail:.1f}"
     luma_variance = variance(gray)
@@ -484,14 +517,18 @@ def scene_focus(gray, threshold, low_light=False):
         return 'pass', score, f"多处细节清晰 ({stats})"
     # Low contrast suppresses Laplacian variance quadratically.
     contrast = min(1.0, luma_variance / 32 ** 2)
+    secondary = half_scale_focus(gray, threshold, contrast)
+    if secondary == 'pass':
+        return 'pass', score, f"缩小至一半后多处细节清楚，大幅输出前请检查原图 ({stats})"
     if score < threshold * 0.35 * contrast and detail < threshold * 0.6 * contrast:
+        if secondary == 'review':
+            return 'review', score, f"原图偏软，缩小后仍有细节，建议确认主体焦点 ({stats})"
         return 'fail', score, f"全局和局部均严重模糊 ({stats})"
     # Only recheck borderline, non-portrait low-light images with surviving
     # tonal structure. Require multiple sharp regions and fine-scale edges.
     if (low_light and score >= threshold * 0.25 and score >= threshold * 0.7 * contrast
             and tiles[1] >= threshold * 2 * contrast):
-        gradient = sum(variance(cv2.Sobel(gray, cv2.CV_16S, i, 1 - i)) for i in (0, 1))
-        if gradient > 0 and score / gradient >= 0.05:
+        if fine_edge_ratio(gray, score) >= 0.05:
             return 'pass', score, f"低光下多处边缘清晰 ({stats})"
     return 'review', score, f"清晰度待确认 ({stats})"
 

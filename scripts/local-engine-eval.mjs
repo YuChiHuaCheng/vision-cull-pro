@@ -187,7 +187,8 @@ function buildReport(results, summary) {
             reason: result.reason || '',
         };
     });
-    const falseRejects = items.filter((item) => item.expected === 'keep' && item.outcome === 'reject');
+    // A filename is a hint, not a verified photographer decision.
+    const keepLabelRejects = items.filter((item) => item.expected === 'keep' && item.outcome === 'reject');
 
     return {
         generatedAt: new Date().toISOString(),
@@ -208,11 +209,11 @@ function buildReport(results, summary) {
             exposures: Object.fromEntries(summary.exposures),
             reasons: Object.fromEntries([...summary.reasons.entries()].sort((a, b) => b[1] - a[1])),
             issueCount: items.filter((item) => item.issue).length,
-            falseRejectCount: falseRejects.length,
+            keepLabelRejectCount: keepLabelRejects.length,
             keptWithExposureNotice: items.filter(item =>
                 item.outcome === 'keep' && item.exposureSeverity === 'notice').length,
         },
-        falseRejects,
+        keepLabelRejects,
         issues: items.filter((item) => item.issue),
         items,
     };
@@ -246,7 +247,7 @@ console.log(`[local-eval] labelOutcomes=${JSON.stringify(Object.fromEntries(summ
 console.log(`[local-eval] detectors=${JSON.stringify(Object.fromEntries(summary.detectors))}`);
 console.log(`[local-eval] exposures=${JSON.stringify(Object.fromEntries(summary.exposures))}`);
 console.log(`[local-eval] keptWithExposureNotice=${report.summary.keptWithExposureNotice}`);
-console.log(`[local-eval] issues=${report.summary.issueCount} falseRejects=${report.summary.falseRejectCount} report=${reportPath}`);
+console.log(`[local-eval] issues=${report.summary.issueCount} keepLabelRejects=${report.summary.keepLabelRejectCount} report=${reportPath}`);
 console.log('[local-eval] top reasons:');
 for (const [reason, count] of [...summary.reasons.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)) {
     console.log(`  ${count}x ${reason}`);

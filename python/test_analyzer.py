@@ -65,6 +65,33 @@ class CullingTests(unittest.TestCase):
         self.assertEqual(result['verdict'], 'review')
         self.assertFalse(result['faces'])
 
+    def test_large_previews_distinguish_resolved_edges_from_broad_blur(self):
+        y, x = np.indices((800, 1280))
+        target = np.where((x // 32 + y // 32) % 2, 65, 190).astype(np.uint8)
+        resolved = cv2.GaussianBlur(target, (0, 0), 1)
+        uncertain = cv2.GaussianBlur(target, (0, 0), 1.6)
+        diffuse = cv2.GaussianBlur(target, (0, 0), 5)
+        self.assertLess(cv2.Laplacian(uncertain, cv2.CV_64F).var(), 70)
+        for image, expected in [(resolved, 'keep'), (uncertain, 'review'), (diffuse, 'reject')]:
+            for view in (image, image.T):
+                result = assess_photo(view, [], 200)
+                self.assertEqual(result['verdict'], expected)
+                self.assertEqual(result['needs_review'], expected == 'review')
+        self.assertIn('缩小', assess_photo(resolved, [], 200)['reason'])
+        self.assertEqual(assess_photo(resolved, [face(10)], 200)['verdict'], 'review')
+        self.assertEqual(assess_photo(uncertain, [face(10)], 200)['verdict'], 'review')
+        self.assertEqual(assess_photo(diffuse, [face(10)], 200)['verdict'], 'reject')
+        result = assess_photo(resolved, [], 200)
+        apply_exposure_review(result, assess_exposure(np.zeros_like(resolved)))
+        self.assertEqual(result['verdict'], 'review')
+
+    def test_single_detailed_corner_cannot_promote_a_soft_scene(self):
+        y, x = np.indices((800, 1280))
+        target = np.where((x // 16 + y // 16) % 2, 65, 190).astype(np.uint8)
+        scene = cv2.GaussianBlur(target, (0, 0), 6)
+        scene[8:92, 8:152] = target[8:92, 8:152]
+        self.assertEqual(assess_photo(scene, [], 200)['verdict'], 'review')
+
     def test_flat_and_small_previews_are_inconclusive(self):
         for image in (np.full_like(self.target, 100), self.blurred[:32, :32], self.blurred[:1, :1]):
             self.assertEqual(assess_photo(image, [], 200)['verdict'], 'review')

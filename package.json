@@ -1,6 +1,6 @@
 {
   "name": "vision-cull-pro",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "description": "Offline event photo culling with focus, eye state and exposure checks",
   "main": "electron/main.js",
   "scripts": {
