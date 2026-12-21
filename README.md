@@ -40,19 +40,22 @@ VisionCull Pro 是面向婚礼、活动和跟拍摄影师的离线选片工具�
 
 ## 实际能做到什么程度
 
-**先看哪几张？** 同一批 217 张 JPG 和 PNG，平衡模式下建议复核的照片从 96 张降到 **43 张（19.8%）**。先看「优先检查」里的 36 张，确认焦点、眼睛和表情。再看「仅偏亮」里的 7 张，检查脸部、白衣或亮背景有没有丢失重要细节。
+**先看哪几张？** 同一批 217 张 JPG 和 PNG，v1.4.3 平衡模式下有 **43 张（19.8%）** 建议复核。先看「优先检查」里的 36 张，确认焦点、眼睛和表情。再看「仅偏亮」里的 7 张，检查脸部、白衣或亮背景有没有丢失重要细节。
 
-**偏暗或偏亮的照片会怎样处理？** 应用会检查画面中心的明暗层次、接近纯黑或纯白的面积，以及检测到的主体人脸。清晰度和眼态通过、中心仍有细节的照片可以带提示保留。这次有 54 张从复核转为保留，其中 34 张提示偏暗、20 张提示偏亮。另有 1 张因人脸高光风险从保留转为复核。
+**偏暗或偏亮的照片会怎样处理？** 应用会检查画面中心的明暗层次、接近纯黑或纯白的面积，以及检测到的主体人脸。清晰度和眼态通过、中心仍有细节的照片可以带提示保留。这批样片有 34 张保留照片提示偏暗、22 张提示偏亮。
 
 | 版本与质检模式 | 建议保留 | 建议复核 | 复核率 | 建议淘汰 |
 | --- | ---: | ---: | ---: | ---: |
 | v1.4.0 平衡模式 | 34 | 108 | 49.8% | 75 |
 | v1.4.1 平衡模式 | 56 | 96 | 44.2% | 65 |
-| v1.4.2 宽松保留 | 111 | 43 | 19.8% | 63 |
-| **v1.4.2 平衡模式** | **109** | **43** | **19.8%** | **65** |
-| v1.4.2 严格保留 | 106 | 44 | 20.3% | 67 |
+| v1.4.2 平衡模式 | 109 | 43 | 19.8% | 65 |
+| v1.4.3 宽松保留 | 121 | 42 | 19.4% | 54 |
+| **v1.4.3 平衡模式** | **120** | **43** | **19.8%** | **54** |
+| v1.4.3 严格保留 | 118 | 44 | 20.3% | 55 |
 
-**好照片会被误淘汰吗？** 仍有可能。单凭曝光异常或疑似闭眼不会建议淘汰。平衡模式下，65 张淘汰建议与 v1.4.1 逐张一致，其中仍有 4 张文件名带 `keep`。重要时刻建议回看「淘汰」，按 `P` 即可保留原片。
+**放大有点软的照片，还能留下吗？** 可以。大图在原尺寸下清晰度不足时，应用会把宽高各缩小一半再检查多处细节。比如一张港口风景，缩小后船身轮廓和浮冰仍然清楚，建议从淘汰改为保留。若要大幅打印或裁切，建议按 `Z` 查看原图。检测到主体人脸失焦时，背景再清楚也只能转回复核。
+
+**好照片会被误淘汰吗？** 仍有可能。平衡模式下，v1.4.2 建议淘汰的 65 张中，2 张转为保留、9 张转为复核，没有新增淘汰。对照清晰版本查看了 4 张文件名带 `keep` 却被建议淘汰的样片，均有明显模糊。单凭曝光异常或疑似闭眼不会建议淘汰。重要时刻仍建议回看「淘汰」，按 `P` 即可保留原片。
 
 **带提示保留的照片能直接交付吗？** 需要结合拍摄意图判断。9 张标有曝光异常的样片全部带提示保留，也会随保留原片导出。这批样片包含同图派生版本，缺少独立的摄影师标注，不能据此推算其他项目的复核率或误淘汰率。
 
@@ -70,7 +73,7 @@ VisionCull Pro 是面向婚礼、活动和跟拍摄影师的离线选片工具�
 
 ## 下载与安装
 
-[v1.4.2][release] 已内置分析器、ONNX 模型和 ExifTool。安装后可以离线选片，无需另装 Python 或 Node.js。旧项目请点击「重新质检」应用新算法，手动判定会保留。
+[v1.4.3][release] 已内置分析器、ONNX 模型和 ExifTool。安装后可以离线选片，无需另装 Python 或 Node.js。旧项目请点击「重新质检」应用新算法，手动判定会保留。
 
 | 平台 | 安装包 | 安装方法 |
 | --- | --- | --- |
@@ -88,13 +91,13 @@ VisionCull Pro 是面向婚礼、活动和跟拍摄影师的离线选片工具�
 **macOS 终端**
 
 ```bash
-shasum -a 256 VisionCull-Pro-1.4.2-macOS-arm64.dmg
+shasum -a 256 VisionCull-Pro-1.4.3-macOS-arm64.dmg
 ```
 
 **Windows PowerShell**
 
 ```powershell
-(Get-FileHash -Algorithm SHA256 .\VisionCull-Pro-1.4.2-Windows-x64.exe).Hash
+(Get-FileHash -Algorithm SHA256 .\VisionCull-Pro-1.4.3-Windows-x64.exe).Hash
 ```
 
 </details>
@@ -135,7 +138,7 @@ npm run dev:app
 | 命令 | 检查内容 |
 | --- | --- |
 | `npm test` | 格式筛选、连拍、项目迁移、缓存与导出等回归测试 |
-| `python -m unittest discover -s python` | 检查闭眼误判、合影焦点、局部细节、曝光分级和低对比度保护 |
+| `python -m unittest discover -s python` | 检查闭眼误判、合影焦点、局部细节、缩小后的清晰度、曝光分级和低对比度保护 |
 | `npm run smoke` | 主进程脚本语法、前端构建和分析器启动。缺少 `.venv/bin/python` 时跳过分析器 |
 | `npm run test:desktop` | 在临时项目中用样片副本验证选片、撤销、导出、XMP 和重新加载 |
 | `npm run bench:ui` | 用一万条模拟记录测量交互延迟 |
@@ -173,7 +176,7 @@ macOS 执行 `npm run pack:mac`，Windows 执行 `npm run pack:win`。随后运�
 
 </details>
 
-[mac]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.4.2/VisionCull-Pro-1.4.2-macOS-arm64.dmg
-[win]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.4.2/VisionCull-Pro-1.4.2-Windows-x64.exe
-[release]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/tag/v1.4.2
-[sums]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.4.2/SHA256SUMS.txt
+[mac]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.4.3/VisionCull-Pro-1.4.3-macOS-arm64.dmg
+[win]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.4.3/VisionCull-Pro-1.4.3-Windows-x64.exe
+[release]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/tag/v1.4.3
+[sums]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.4.3/SHA256SUMS.txt
