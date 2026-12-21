@@ -31,6 +31,8 @@ export function computeFrameQualityScore(result) {
         else verdict = 'failed';
     }
     let score = baseScores[verdict];
+    // An advisory keep must not displace a clean keep in a one-click burst pick.
+    if (verdict === 'keep' && result.exposure?.severity !== 'notice') score += 1000;
     const faces = Array.isArray(result.faces) ? result.faces : [];
     if (faces.length && faces.every(face => face.eye_state === 'open')) score += 200;
     if (faces.some(face => face.eye_state === 'closed')) score -= 250;

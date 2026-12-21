@@ -81,3 +81,65 @@ class CullingTests(unittest.TestCase):
             apply_exposure_review(result, assess_exposure(gray))
             self.assertEqual(result['verdict'], 'review')
             self.assertEqual(result['focus']['verdict'], 'pass')
+
+    def test_exposure_notice_requires_real_tonal_structure(self):
+        gradient = np.tile(np.linspace(0, 80, 512, dtype=np.uint8), (512, 1))
+        for gray, status in [(gradient + 20, 'underexposed'), (gradient + 160, 'overexposed')]:
+            exposure = assess_exposure(gray)
+            self.assertEqual(exposure['status'], status)
+            self.assertEqual(exposure['severity'], 'notice')
+            self.assertFalse(exposure['needs_review'])
+            for state, expected in [('open', 'keep'), ('uncertain', 'review'), ('closed', 'review')]:
+                result = apply_exposure_review(assess_photo(gray, [face(300, state)], 200), exposure)
+                self.assertEqual(result['verdict'], expected)
+                if expected == 'keep':
+                    self.assertIn('曝光提示', result['reason'])
+            self.assertEqual(apply_exposure_review(assess_photo(gray, [face(120)], 200), exposure)['verdict'], 'review')
+
+    def test_noise_and_severe_exposure_are_not_advisories(self):
+        noise = np.random.default_rng(0).integers(10, 91, self.target.shape, dtype=np.uint8)
+        for gray in (noise, self.target // 5, self.target // 10 + 236,
+                     np.zeros_like(self.target), np.full_like(self.target, 255)):
+            exposure = assess_exposure(gray)
+            self.assertTrue(exposure['needs_review'])
+            self.assertEqual(exposure['severity'], 'review')
+            if gray is noise:
+                result = apply_exposure_review(assess_photo(gray, [], 200), exposure)
+                self.assertEqual(result['verdict'], 'review')
+
+    def test_clipped_subject_overrides_a_normal_scene(self):
+        for value, status in [(0, 'underexposed'), (255, 'overexposed')]:
+            gray = self.target.copy()
+            gray[32:96, 32:96] = value
+            self.assertEqual(assess_exposure(gray)['severity'], 'normal')
+            faces = [dict(face(300), bbox=(160, 160, 288, 288)),
+                     dict(face(400), bbox=(0, 0, 128, 128))]
+            exposure = assess_exposure(gray, faces)
+            self.assertEqual(exposure['status'], status)
+            self.assertEqual(exposure['severity'], 'review')
+            result = apply_exposure_review(assess_photo(gray, faces, 200), exposure)
+            self.assertEqual(result['verdict'], 'review')
+            gray[128:384, 128:384] = value
+            self.assertTrue(assess_exposure(gray)['needs_review'])
+
+    def test_backlight_and_widespread_clipping_differ(self):
+        gray = np.tile(np.linspace(50, 190, 512, dtype=np.uint8), (512, 1))
+        gray[:140] = 255
+        self.assertEqual(assess_exposure(gray)['severity'], 'notice')
+        gray[:280] = 255
+        self.assertEqual(assess_exposure(gray)['severity'], 'review')
+
+    def test_low_light_second_pass_needs_edges_across_multiple_regions(self):
+        stripes = np.where(np.arange(512) % 16 < 8, 35, 55).astype(np.uint8)
+        gray = np.tile(stripes, (512, 1))
+        self.assertEqual(assess_photo(gray, [], 200)['verdict'], 'review')
+        self.assertEqual(assess_photo(gray, [], 200, low_light=True)['verdict'], 'keep')
+        blurred = cv2.GaussianBlur(gray, (0, 0), 2)
+        self.assertNotEqual(assess_photo(blurred, [], 200, low_light=True)['verdict'], 'keep')
+
+    def test_low_light_check_cannot_add_rejections_or_bypass_portrait_focus(self):
+        for gray in (self.target, self.blurred, self.target // 5, self.blurred // 2):
+            before = assess_photo(gray, [], 200)
+            after = assess_photo(gray, [], 200, low_light=True)
+            self.assertEqual(before['verdict'] == 'reject', after['verdict'] == 'reject')
+            self.assertEqual(assess_photo(gray, [face(120)], 200, low_light=True)['verdict'], 'review')

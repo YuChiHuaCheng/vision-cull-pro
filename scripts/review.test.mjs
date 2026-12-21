@@ -13,7 +13,7 @@ import { listImageFiles } from '../electron/file-types.js';
 // Load standalone renderer modules as ESM even on Node versions that assume .js is CommonJS.
 const load = name => import('data:text/javascript;base64,' +
     fs.readFileSync(new URL('../src/shared/results/' + name + '.js', import.meta.url)).toString('base64'));
-const { orderPhotos, indexDecisions, countDecisions, stackPhotos, reviewBucket } = await load('photo-results');
+const { orderPhotos, indexDecisions, countDecisions, stackPhotos, reviewBucket, keepBucket } = await load('photo-results');
 const { buildKeepBestBatchOverrides, buildBurstGroups } = await load('burst-groups');
 
 function fixture(t) {
@@ -65,6 +65,19 @@ test('exposure-only queues exclude hand picks, mixed signals and partial analyse
     }
     result.engineResults.pop();
     assert.equal(reviewBucket(result), 'priority');
+});
+
+test('kept exposure notices stay filterable without displacing clean burst picks', () => {
+    const dhash = '0123456789abcdef';
+    assert.equal(keepBucket(undefined), 'unflagged');
+    assert.equal(keepBucket({ exposure: { status: 'normal' } }), 'unflagged');
+    for (const status of ['underexposed', 'overexposed']) {
+        const a = { dhash, verdict: 'keep', exposure: { status, severity: 'notice', needs_review: false },
+            sharpnessScore: 3000, faces: [{ eye_state: 'open' }] };
+        const b = { dhash, verdict: 'keep', exposure: { status: 'normal' }, sharpnessScore: 180 };
+        assert.equal(keepBucket(a), status);
+        assert.equal(buildBurstGroups(['a', 'b'], { a, b }).groups[0].bestFileName, 'b');
+    }
 });
 
 test('burst recommendation respects the verdict before individual quality signals', () => {

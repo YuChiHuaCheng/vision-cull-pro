@@ -100,6 +100,11 @@ export function reviewBucket(result, override) {
     ) ? status : 'priority';
 }
 
+export function keepBucket(result) {
+    const status = result?.exposure?.status;
+    return status === 'underexposed' || status === 'overexposed' ? status : 'unflagged';
+}
+
 export function buildStats(files, resultsByFile, overrides = {}) {
     return files.reduce((stats, fileName) => {
         const verdict = resolveVerdict(fileName, resultsByFile, overrides);

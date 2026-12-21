@@ -101,14 +101,27 @@ async function run(window) {
         assert.equal(portrait.engineResults.find(check => check.id === 'focus').verdict, 'pass');
         assert.equal(portrait.engineResults.find(check => check.id === 'blink').verdict, 'review');
     }
-    await click('复核');
-    await click('仅偏暗');
-    await until(async () => (await body()).includes('IMG_0005_wedding_underexposed'), 'exposure queue');
+    for (const fileName of ['IMG_0005_wedding_underexposed.jpg', 'IMG_0004_wedding_overexposed.jpg']) {
+        const item = scan.find(frame => frame.fileName === fileName);
+        assert.equal(item.verdict, 'keep');
+        assert.equal(item.exposure.severity, 'notice');
+        assert.match(item.scoreReason, /曝光提示/);
+        assert.ok(item.score >= 70 && item.score < 85);
+    }
+    await click('保留');
+    await click('偏亮提示');
+    await until(async () => (await body()).includes('IMG_0004_wedding_overexposed'), 'bright keep');
+    await click('偏暗提示');
+    await until(async () => (await body()).includes('IMG_0005_wedding_underexposed'), 'dark keep');
     await shot('08-exposure');
-    await key('p');
+    await click('导出');
+    assert.match(await body(), /含 2 张有曝光提示/);
+    await key('Escape');
+    await key('u');
     await wait(450);
-    assert.equal(readState().overrides['IMG_0005_wedding_underexposed.jpg'].verdict, 'keep');
+    assert.equal(readState().overrides['IMG_0005_wedding_underexposed.jpg'].verdict, 'review');
     await key('z', true);
+    await click('复核');
     await click('优先检查');
     await until(async () => (await body()).includes('IMG_0006_event_crowd') ||
         (await body()).includes('IMG_010'), 'priority queue');

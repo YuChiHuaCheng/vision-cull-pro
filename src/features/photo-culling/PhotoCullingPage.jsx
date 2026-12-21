@@ -32,7 +32,7 @@ import VirtualFilmstrip from './VirtualFilmstrip';
 import { buildBurstGroups, buildKeepBestBatchOverrides } from '../../shared/results/burst-groups';
 import { photoUrl } from '../../shared/bridge/photo-url';
 import { Bridge } from '../../shared/bridge/electron-bridge';
-import { countDecisions, indexDecisions, orderPhotos, stackPhotos, buildXmpResults, resultMapFromScanResults, resolveVerdict, reviewBucket, VERDICTS } from '../../shared/results/photo-results';
+import { countDecisions, indexDecisions, orderPhotos, stackPhotos, buildXmpResults, resultMapFromScanResults, resolveVerdict, reviewBucket, keepBucket, VERDICTS } from '../../shared/results/photo-results';
 
 function statusLabel(verdict) {
     if (verdict === VERDICTS.KEEP) return '保留';
@@ -68,6 +68,11 @@ function verdictPillClass(verdict) {
     if (verdict === VERDICTS.REVIEW) return 'status-pill status-pill-warning';
     return 'status-pill status-pill-muted';
 }
+
+const queueLabels = {
+    [VERDICTS.KEEP]: { all: '全部保留', unflagged: '无曝光提示', underexposed: '偏暗提示', overexposed: '偏亮提示' },
+    [VERDICTS.REVIEW]: { all: '全部复核', priority: '优先检查', underexposed: '仅偏暗', overexposed: '仅偏亮' },
+};
 
 const ratings = [1, 2, 3, 4, 5];
 const shortcutKeys = {
@@ -395,7 +400,7 @@ export default function PhotoCullingPage({
     const [isLightboxOpen, setIsLightboxOpen] = useState(false);
 
     const [verdictFilter, setVerdictFilter] = useState('all');
-    const [reviewFilter, setReviewFilter] = useState('all');
+    const [queueFilter, setQueueFilter] = useState('all');
     const [autoAdvance, setAutoAdvance] = useState(() => localStorage.getItem('visioncull-advance') !== 'off');
     useEffect(() => { localStorage.setItem('visioncull-advance', autoAdvance ? 'on' : 'off'); }, [autoAdvance]);
     const keys = shortcutScheme === 'kjl' ? shortcutKeys.kjl : shortcutKeys.lightroom;
@@ -469,15 +474,18 @@ export default function PhotoCullingPage({
     const filteredPhotos = useMemo(() => verdictFilter === 'all' ? sorted : sorted.filter(
         file => resolveVerdict(file, resultsByFile, overrides) === verdictFilter
     ), [sorted, verdictFilter, resultsByFile, overrides]);
-    const reviewQueues = useMemo(() => {
-        if (verdictFilter !== VERDICTS.REVIEW) return null;
-        const queues = { all: filteredPhotos, priority: [], underexposed: [], overexposed: [] };
+    const bucketFor = verdictFilter === VERDICTS.KEEP ? keepBucket : reviewBucket;
+    const queues = useMemo(() => {
+        const labels = queueLabels[verdictFilter];
+        if (!labels) return null;
+        const grouped = Object.fromEntries(Object.keys(labels).map(key => [key, []]));
+        grouped.all = filteredPhotos;
         for (const file of filteredPhotos) {
-            queues[reviewBucket(resultsByFile.get(file), overrides[file])].push(file);
+            grouped[bucketFor(resultsByFile.get(file), overrides[file])].push(file);
         }
-        return queues;
-    }, [filteredPhotos, verdictFilter, resultsByFile, overrides]);
-    const orderedPhotos = reviewQueues ? reviewQueues[reviewFilter] : filteredPhotos;
+        return grouped;
+    }, [filteredPhotos, verdictFilter, resultsByFile, overrides, bucketFor]);
+    const orderedPhotos = queues?.[queueFilter] ?? filteredPhotos;
     const positions = useMemo(() => orderedPhotos === sorted ? index.positions
         : new Map(orderedPhotos.map((name, i) => [name, i])), [orderedPhotos, sorted, index]);
     const activeIndex = positions.get(selectedPhoto) ?? (orderedPhotos.length ? 0 : -1);
@@ -504,8 +512,8 @@ export default function PhotoCullingPage({
     const exiftoolReady = Boolean(runtimeStatus?.exiftool?.available && runtimeStatus?.exiftool?.ready);
     const hasSecondaryFilter = query || flaggedOnly || minRating > 0 || burstOnly || sortMode !== 'time' || config.fileTypes.length < 3;
 
-    const [xmpTargetFiles, keepFiles] = useMemo(() => {
-        if (openPopover !== 'export') return [[], []];
+    const [xmpTargetFiles, keepFiles, exposureCount] = useMemo(() => {
+        if (openPopover !== 'export') return [[], [], 0];
         const targets = [];
         const kept = [];
         for (const file of photos) {
@@ -513,7 +521,8 @@ export default function PhotoCullingPage({
             if (verdict === VERDICTS.KEEP) kept.push(file);
             if (xmpPolicy === 'all' ? ['keep', 'review', 'reject'].includes(verdict) : verdict === xmpPolicy) targets.push(file);
         }
-        return [targets, kept];
+        const flagged = kept.filter(file => keepBucket(resultsByFile.get(file)) !== 'unflagged').length;
+        return [targets, kept, flagged];
     }, [openPopover, photos, resultsByFile, overrides, xmpPolicy]);
     const keepTotalCount = keepFiles.length;
 
@@ -596,7 +605,7 @@ export default function PhotoCullingPage({
 
     const resetFilters = () => {
         setMinRating(0);
-        setReviewFilter('all');
+        setQueueFilter('all');
         setBurstOnly(false);
         setFlaggedOnly(false);
         setSortMode('time');
@@ -759,8 +768,8 @@ export default function PhotoCullingPage({
         if (comparison) return;
         const nextVerdict = verdict || resolveVerdict(fileName, resultsByFile);
         const leavesFilter = (verdictFilter !== 'all' && nextVerdict !== verdictFilter)
-            || (reviewQueues && reviewFilter !== 'all'
-                && reviewBucket(resultsByFile.get(fileName), verdict) !== reviewFilter);
+            || (queues && queueFilter !== 'all'
+                && bucketFor(resultsByFile.get(fileName), verdict) !== queueFilter);
         if ((autoAdvance && verdict) || leavesFilter) {
             const next = orderedPhotos[activeIndex + 1] || (leavesFilter && orderedPhotos[activeIndex - 1]);
             if (next) { lastAnchorRef.current = null; onSelectPhoto(next); }
@@ -801,9 +810,9 @@ export default function PhotoCullingPage({
             verdict = resolveVerdict(fileName, resultsByFile, { [fileName]: prevOverride });
         }
         if (verdictFilter !== 'all' && verdict !== verdictFilter) setVerdictFilter('all');
-        if (reviewQueues && reviewFilter !== 'all' && entry.type === 'verdict'
-            && reviewBucket(resultsByFile.get(fileName), prevOverride) !== reviewFilter) {
-            setReviewFilter('all');
+        if (queues && queueFilter !== 'all' && entry.type === 'verdict'
+            && bucketFor(resultsByFile.get(fileName), prevOverride) !== queueFilter) {
+            setQueueFilter('all');
         }
         if ((rating || 0) < minRating) setMinRating(0);
         onSelectPhoto(fileName);
@@ -1118,7 +1127,7 @@ export default function PhotoCullingPage({
                                 key={tab.key}
                                 type="button"
                                 aria-pressed={active}
-                                onClick={() => { setVerdictFilter(tab.key); setReviewFilter('all'); }}
+                                onClick={() => { setVerdictFilter(tab.key); setQueueFilter('all'); }}
                                 className={`inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2 text-[11px] font-medium transition-colors ${
                                     active
                                         ? 'bg-white/[0.11] text-white'
@@ -1432,6 +1441,9 @@ export default function PhotoCullingPage({
                                             {keepTotalCount} 张
                                         </span>
                                     </div>
+                                    {exposureCount > 0 && (
+                                        <p className="text-xs text-warning">含 {exposureCount} 张有曝光提示的照片，可在「保留」中按明暗筛选。</p>
+                                    )}
                                     <button
                                         type="button"
                                         className="btn-primary w-full"
@@ -1457,16 +1469,20 @@ export default function PhotoCullingPage({
                 </div>
             </div>
 
-            {reviewQueues && !comparison && (
-                <div role="group" aria-label="按复核原因筛选" className="mt-1.5 flex shrink-0 items-center gap-1.5 px-2 text-xs text-app-text-secondary">
-                    {Object.entries({ all: '全部复核', priority: '优先检查', underexposed: '仅偏暗', overexposed: '仅偏亮' }).map(([key, label]) => (
-                        <button key={key} type="button" aria-pressed={reviewFilter === key}
-                            onClick={() => setReviewFilter(key)}
-                            className={`toolbar-chip ${reviewFilter === key ? 'toolbar-chip-active' : ''}`}>
-                            {label} <span className="tabular-nums">{reviewQueues[key].length}</span>
+            {queues && !comparison && (
+                <div role="group" aria-label={verdictFilter === VERDICTS.KEEP ? '按曝光提示筛选' : '按复核原因筛选'} className="mt-1.5 flex shrink-0 items-center gap-1.5 px-2 text-xs text-app-text-secondary">
+                    {Object.entries(queueLabels[verdictFilter]).map(([key, label]) => (
+                        <button key={key} type="button" aria-pressed={queueFilter === key}
+                            onClick={() => setQueueFilter(key)}
+                            className={`toolbar-chip ${queueFilter === key ? 'toolbar-chip-active' : ''}`}>
+                            {label} <span className="tabular-nums">{queues[key].length}</span>
                         </button>
                     ))}
-                    <span className="ml-2 truncate">优先检查包含对焦、眼态、手动复核和检测不完整的照片</span>
+                    <span className="ml-2 truncate">
+                        {verdictFilter === VERDICTS.KEEP
+                            ? '带曝光提示的照片也会随保留原片导出'
+                            : '优先检查包含对焦、眼态、手动复核和检测不完整的照片'}
+                    </span>
                 </div>
             )}
 

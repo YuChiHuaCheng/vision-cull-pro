@@ -107,27 +107,98 @@ def face_blur_score(gray, bounds):
     return float(cv2.Laplacian(face_roi, cv2.CV_64F).var())
 
 
-def assess_exposure(gray):
-    mean_luma = float(gray.mean())
-    shadow_clip = float(np.mean(gray < 35))
-    highlight_clip = float(np.mean(gray > 235))
-    status = 'normal'
-    reason = '曝光正常'
+def tone_profile(gray):
+    # Separate broad bright/dark ranges from pixels near the limits of an 8-bit preview.
+    hist = cv2.calcHist([gray], [0], None, [256], [0, 256]).ravel().astype(np.float64)
+    hist /= hist.sum()
+    cumulative = hist.cumsum()
+    return {
+        'mean': float(hist @ np.arange(256)),
+        'shadows': float(cumulative[34]),
+        'highlights': float(hist[236:].sum()),
+        'black': float(cumulative[5]),
+        'white': float(hist[250:].sum()),
+        'saturated': float(hist[253:].sum()),
+        'p98': int(np.searchsorted(cumulative, 0.98)),
+        'levels': int(np.count_nonzero(hist[6:250] >= 0.001)),
+    }
 
-    if shadow_clip >= SHADOW_CLIP_THRESHOLD or mean_luma <= LOW_MEAN_THRESHOLD:
-        status = 'underexposed'
-        reason = f"欠曝/低光：暗部占比 {shadow_clip:.0%}，平均亮度 {mean_luma:.0f}"
-    elif highlight_clip >= HIGHLIGHT_CLIP_THRESHOLD or mean_luma >= HIGH_MEAN_THRESHOLD:
-        status = 'overexposed'
-        reason = f"过曝高光：高光占比 {highlight_clip:.0%}，平均亮度 {mean_luma:.0f}"
+
+def middle(gray):
+    h, w = gray.shape
+    return gray[h // 4:max(1, 3 * h // 4), w // 4:max(1, 3 * w // 4)]
+
+
+def face_exposure_risk(gray, faces):
+    # Inspect the interior of the padded boxes, without letting the background
+    # or a well-exposed neighbour hide a badly exposed face.
+    largest = max((face['area_ratio'] for face in faces), default=0)
+    for face in faces:
+        if face['area_ratio'] < largest * 0.5:
+            continue
+        roi = crop_bounds(gray, face['bbox'])
+        if not roi.size:
+            continue
+        core = tone_profile(middle(roi))
+        if core['black'] >= 0.15 or core['mean'] <= 32:
+            return 'underexposed', '主体人脸暗部细节可能丢失'
+        if core['white'] >= 0.15 or core['mean'] >= 230:
+            return 'overexposed', '主体人脸高光细节可能丢失'
+    return None
+
+
+def has_tonal_detail(center, profile):
+    # Downsample before measuring structure so sensor noise alone cannot
+    # make a near-flat frame look recoverable.
+    if min(center.shape) < 64 or profile['levels'] < 32:
+        return False
+    small = cv2.resize(center, (64, 64), interpolation=cv2.INTER_AREA)
+    midtones = small[(small > 5) & (small < 250)]
+    return midtones.size >= small.size // 2 and float(np.ptp(np.percentile(midtones, [10, 90]))) >= 24
+
+
+def assess_exposure(gray, faces=()):
+    scene = tone_profile(gray)
+    dark = scene['shadows'] >= SHADOW_CLIP_THRESHOLD or scene['mean'] <= LOW_MEAN_THRESHOLD
+    bright = scene['highlights'] >= HIGHLIGHT_CLIP_THRESHOLD or scene['mean'] >= HIGH_MEAN_THRESHOLD
+    # A clipped centre can occupy as little as one eighth of the whole frame.
+    center = middle(gray)
+    core = tone_profile(center)
+    dark = dark or core['black'] >= 0.50
+    bright = bright or core['white'] >= 0.50
+    face_risk = face_exposure_risk(gray, faces)
+    status, reason, severity = 'normal', '曝光正常', 'normal'
+    if face_risk:
+        status, reason = face_risk
+        severity = 'review'
+    elif dark or bright:
+        status = 'underexposed' if dark else 'overexposed'
+        # Only tolerate extensive highlights if the central region is less affected.
+        # Mixed extremes and insufficient tonal separation remain inconclusive.
+        clipped = (scene['black'] >= 0.15 or core['black'] >= 0.20
+                   or max(scene['white'], core['white']) >= 0.50
+                   or (scene['mean'] >= 200 and scene['white'] >= 0.25)
+                   or scene['saturated'] >= 0.40
+                   or min(scene['saturated'], core['saturated']) >= 0.25)
+        severe = ((dark and bright) or clipped or scene['p98'] < 64
+                  or not has_tonal_detail(center, core))
+        severity = 'review' if severe else 'notice'
+        if dark:
+            reason = f"偏暗，接近纯黑 {scene['black']:.0%}"
+        else:
+            reason = f"偏亮，接近纯白 {scene['white']:.0%}"
+        reason += '，请检查明暗细节' if severe else '，中心仍有明暗层次'
 
     return {
         'status': status,
-        'needs_review': status != 'normal',
+        'severity': severity,
+        'needs_review': severity == 'review',
         'reason': reason,
-        'mean_luma': mean_luma,
-        'shadow_clip': shadow_clip,
-        'highlight_clip': highlight_clip,
+        'mean_luma': scene['mean'],
+        'shadow_clip': scene['shadows'],
+        'highlight_clip': scene['highlights'],
+        'near_black': scene['black'],
+        'near_white': scene['white'],
     }
 
 
@@ -384,6 +455,8 @@ def apply_exposure_review(result, exposure):
     result['exposure'] = exposure
     if exposure.get('needs_review') and result['verdict'] == 'keep':
         result.update(decision('review', f"{exposure['reason']}，建议人工复核；{result['reason']}", result['faces']))
+    elif exposure.get('severity') == 'notice' and result['verdict'] == 'keep':
+        result['reason'] = f"曝光提示：{exposure['reason']}。{result['reason']}"
     return result
 
 
@@ -391,7 +464,7 @@ def variance(channel):
     return float(cv2.meanStdDev(channel)[1][0, 0] ** 2)
 
 
-def scene_focus(gray, threshold):
+def scene_focus(gray, threshold, low_light=False):
     # Signed 16-bit covers the full 8-bit Laplacian range without a float64 frame.
     edges = cv2.Laplacian(gray, cv2.CV_16S)
     score = variance(edges)
@@ -409,17 +482,23 @@ def scene_focus(gray, threshold):
         return 'review', score, f"可用细节过少，无法确认失焦 ({stats})"
     if score >= threshold * 0.7 and tiles[1] >= threshold * 2:
         return 'pass', score, f"多处细节清晰 ({stats})"
-    # Low contrast suppresses Laplacian variance quadratically. Only lower
-    # the rejection boundary, never the bar for a clear pass.
+    # Low contrast suppresses Laplacian variance quadratically.
     contrast = min(1.0, luma_variance / 32 ** 2)
     if score < threshold * 0.35 * contrast and detail < threshold * 0.6 * contrast:
         return 'fail', score, f"全局和局部均严重模糊 ({stats})"
+    # Only recheck borderline, non-portrait low-light images with surviving
+    # tonal structure. Require multiple sharp regions and fine-scale edges.
+    if (low_light and score >= threshold * 0.25 and score >= threshold * 0.7 * contrast
+            and tiles[1] >= threshold * 2 * contrast):
+        gradient = sum(variance(cv2.Sobel(gray, cv2.CV_16S, i, 1 - i)) for i in (0, 1))
+        if gradient > 0 and score / gradient >= 0.05:
+            return 'pass', score, f"低光下多处边缘清晰 ({stats})"
     return 'review', score, f"清晰度待确认 ({stats})"
 
 
-def assess_focus(gray, faces, threshold):
+def assess_focus(gray, faces, threshold, low_light):
     if not faces:
-        return scene_focus(gray, threshold)
+        return scene_focus(gray, threshold, low_light)
 
     # A sharp bystander must not mask a soft subject. Equally prominent faces
     # all count for a pass, but every face must be soft for a rejection.
@@ -434,8 +513,8 @@ def assess_focus(gray, faces, threshold):
     return 'review', score, f"主体人脸清晰度待确认 (人脸方差: {score:.1f})"
 
 
-def assess_photo(gray, faces, threshold, small_regions=()):
-    focus, score, reason = assess_focus(gray, faces, threshold)
+def assess_photo(gray, faces, threshold, small_regions=(), *, low_light=False):
+    focus, score, reason = assess_focus(gray, faces, threshold, low_light)
     # Small, weak detections cannot tell us about eye state. A sharp patch
     # this small can still be lost in an 8x8 grid, so give it a veto on rejection.
     if focus == 'fail' and any(face_blur_score(gray, box) >= threshold * 0.45 for box in small_regions):
@@ -478,7 +557,6 @@ def process_image(img_path, blur_threshold, face_mesh, onnx_pipeline, include_fa
 
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     dhash = compute_dhash(gray)
-    exposure = assess_exposure(gray)
 
     detections = onnx_pipeline.detect_faces(img) if onnx_pipeline.ready else []
     if not detections and not onnx_pipeline.ready:
@@ -497,7 +575,9 @@ def process_image(img_path, blur_threshold, face_mesh, onnx_pipeline, include_fa
         build_face_result(img, gray, detection, face_mesh, blur_threshold, onnx_pipeline, include_faces)
         for detection in subjects
     ]
-    result = assess_photo(gray, faces, blur_threshold, small_regions)
+    exposure = assess_exposure(gray, faces)
+    low_light = exposure['severity'] == 'notice' and exposure['status'] == 'underexposed'
+    result = assess_photo(gray, faces, blur_threshold, small_regions, low_light=low_light)
     img_h, img_w = img.shape[:2]
     result['image_size'] = {'width': int(img_w), 'height': int(img_h)}
     result['dhash'] = dhash

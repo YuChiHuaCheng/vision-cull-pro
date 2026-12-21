@@ -183,6 +183,7 @@ function buildReport(results, summary) {
             detector: result.model_status?.face_detector || 'unknown',
             onnxReady: result.model_status?.onnx_ready === true,
             exposure: result.exposure?.status || 'unknown',
+            exposureSeverity: result.exposure?.severity || 'unknown',
             reason: result.reason || '',
         };
     });
@@ -208,6 +209,8 @@ function buildReport(results, summary) {
             reasons: Object.fromEntries([...summary.reasons.entries()].sort((a, b) => b[1] - a[1])),
             issueCount: items.filter((item) => item.issue).length,
             falseRejectCount: falseRejects.length,
+            keptWithExposureNotice: items.filter(item =>
+                item.outcome === 'keep' && item.exposureSeverity === 'notice').length,
         },
         falseRejects,
         issues: items.filter((item) => item.issue),
@@ -242,6 +245,7 @@ console.log(`[local-eval] labels=${JSON.stringify(Object.fromEntries(summary.lab
 console.log(`[local-eval] labelOutcomes=${JSON.stringify(Object.fromEntries(summary.labelOutcomes))}`);
 console.log(`[local-eval] detectors=${JSON.stringify(Object.fromEntries(summary.detectors))}`);
 console.log(`[local-eval] exposures=${JSON.stringify(Object.fromEntries(summary.exposures))}`);
+console.log(`[local-eval] keptWithExposureNotice=${report.summary.keptWithExposureNotice}`);
 console.log(`[local-eval] issues=${report.summary.issueCount} falseRejects=${report.summary.falseRejectCount} report=${reportPath}`);
 console.log('[local-eval] top reasons:');
 for (const [reason, count] of [...summary.reasons.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)) {

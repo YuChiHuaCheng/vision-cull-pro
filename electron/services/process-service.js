@@ -74,7 +74,7 @@ function deriveScore({ keep, quality, threshold }) {
     if (Number.isFinite(quality) && threshold) {
         const normalized = Math.round((quality / threshold) * 72);
         const base = keep ? 26 : 8;
-        return Math.max(5, Math.min(98, base + normalized));
+        return Math.max(keep ? 70 : 5, Math.min(98, base + normalized));
     }
     return keep ? 78 : 36;
 }
@@ -109,7 +109,7 @@ function buildLocalEngineResults({ verdict, reason, faces, score, threshold, mod
         : `ONNX 模型未完整就绪，当前人脸检测降级到 ${modelStatus?.face_detector || 'haar'}${modelStatus?.reason ? `：${modelStatus.reason}` : ''}`;
     const exposureStatus = exposure?.status || 'normal';
     const exposureVerdict = exposure?.needs_review ? 'review' : 'pass';
-    const exposureScore = exposure?.needs_review ? 68 : 92;
+    const exposureScore = exposure?.needs_review ? 68 : (exposure?.severity === 'notice' ? 78 : 92);
 
     return [
         {
@@ -574,7 +574,8 @@ function localResult(result, threshold) {
     const quality = Number.isFinite(result.sharpness_score)
         ? result.sharpness_score : extractQualityNumber(reason, faces);
     const rawScore = Number.isFinite(result.score) ? result.score : deriveScore({ keep, quality, threshold });
-    const score = verdict === 'failed' ? 0 : Math.min(rawScore, { keep: 100, review: 68, reject: 35 }[verdict]);
+    const keepLimit = exposure?.severity === 'notice' ? 78 : 100;
+    const score = verdict === 'failed' ? 0 : Math.min(rawScore, { keep: keepLimit, review: 68, reject: 35 }[verdict]);
     const engineResults = buildLocalEngineResults({
         verdict, reason, faces, score, threshold, modelStatus, exposure, focus: result.focus, quality,
     });
