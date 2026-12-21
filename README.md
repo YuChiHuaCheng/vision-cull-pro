@@ -1,173 +1,150 @@
 # VisionCull Pro
 
-VisionCull Pro 是一个本地优先的活动照片筛选工具，当前采用 Electron + React + Python 分析器的桌面架构。
+**给婚礼、活动和跟拍摄影师的离线选片工具。** 从一组连拍里挑出表情和焦点都合适的一张，给拿不准的照片留个复核标记，最后把保留的原片复制到交付目录。照片和分析结果都留在本机。
 
-产品目标是围绕婚礼、活动、跟拍等高量照片场景，帮助用户在本地完成项目管理、本地模型/规则筛选、人工复核和结果导出，而不依赖云端托管流程。
+**[下载 Mac 版][mac]**　·　**[下载 Windows 版][win]**　·　[版本说明][release]　·　[界面与性能实测](reports/desktop-review/README.md)
 
-当前 v1 目标是本机稳定版：优先保证当前 Mac 本机上的完整工作流稳定，不包含签名安装包、跨机器分发和云端 AI provider。
+![VisionCull Pro 单张选片工作台，底部展开连拍组，右侧可查看眼部细节、质检意见和星级](reports/desktop-review/03-review.png)
 
-## 目录结构
+## 下载与安装
 
-当前项目按“桌面壳层 / 本地服务 / 渲染界面 / 分析器 / 参考资料”来组织：
+[v1.4.0][release] 已内置分析器、ONNX 模型和 ExifTool。安装后可以离线选片，无需另装 Python 或 Node.js。
 
-```text
-event-photo-culler/
-├─ electron/              # Electron 主进程、preload、IPC、services
-├─ src/
-│  ├─ app/                # 渲染层应用入口
-│  ├─ features/           # 三个主页面和页面级功能
-│  ├─ shared/             # 通用布局、导航、bridge、结果模型
-│  └─ legacy/             # 旧组件，保留作参考，当前不走主链路
-├─ python/                # Python 分析器、依赖清单、打包 spec
-├─ scripts/               # 开发与 smoke 脚本
-├─ docs/                  # 重构/审计文档
-├─ UI/                    # 视觉参考稿（白天/黑夜模式）
-├─ test-photos/           # 项目内样例/夹具目录
-├─ public/                # 静态资源
-├─ index.html             # Vite HTML 入口
-├─ package.json
-└─ vite.config.js
-```
+| 平台 | 安装包 | 安装方法 |
+| --- | --- | --- |
+| macOS · Apple Silicon | [DMG · 236 MB][mac] | 打开磁盘映像，将 VisionCull Pro 拖入「应用程序」。暂不支持 Intel Mac。 |
+| Windows · x64 | [EXE · 204 MB][win] | 运行安装程序，完成后打开 VisionCull Pro。 |
 
-## 关键模块
+> [!IMPORTANT]
+> Mac 版使用本地临时签名，未经 Apple 开发者签名和公证。Windows 版没有发布者签名。系统可能提示风险或阻止启动。请从 [GitHub Releases][release] 下载，并核对 [SHA-256 校验值][sums]。
 
-- [electron/main.js](./electron/main.js)：Electron 主进程入口，负责窗口、协议、生命周期和装配。
-- `electron/ipc/`：IPC 注册层。
-- `electron/services/`：扫描、元数据、处理、导出、缓存、分析运行时等本地能力。
-- [src/app/App.jsx](./src/app/App.jsx)：渲染层应用入口。
-- `src/features/project-overview/`：项目总览页。
-- `src/features/photo-culling/`：照片筛选页。
-- `src/features/preferences/`：偏好设置页。
-- `src/shared/bridge/`：renderer 访问 Electron 的桥接层。
-- `src/shared/results/`：筛选结果和判定逻辑。
-- [python/analyzer.py](./python/analyzer.py)：本地 Python 图像分析器。
+<details>
+<summary>如何校验安装包？</summary>
 
-## 环境要求
+在安装包所在目录运行对应命令，将输出的 64 位十六进制值与 [SHA256SUMS.txt][sums] 中同一文件名的值逐位比对。大小写不影响结果。如果不一致，请勿运行安装包。
 
-- Node.js 18+
-- Python 3.10 或 3.11
-
-## 安装依赖
+**macOS 终端**
 
 ```bash
-npm install
-uv venv .venv --python 3.11
-uv pip install --python .venv/bin/python -r python/requirements.txt
+shasum -a 256 VisionCull-Pro-1.4.0-macOS-arm64.dmg
 ```
 
-## 本地开发
+**Windows PowerShell**
 
-启动完整桌面 demo：
-
-```bash
-npm run dev:app
+```powershell
+(Get-FileHash -Algorithm SHA256 .\VisionCull-Pro-1.4.0-Windows-x64.exe).Hash
 ```
 
-这个命令会先启动 Vite，再启动 Electron。
+</details>
 
-如果需要分开调试：
+## 第一次选片
 
-```bash
-npm run dev
-npm start
-```
+1. **导入目录。** 在「项目」中点「直接导入目录」，选择存放照片的文件夹。只扫描这一层，子目录里的照片需要单独导入。
+2. **先看复核。** 导入新照片后，本地引擎会在后台检查清晰度、曝光和闭眼情况。进入「选片」，点「复核」集中查看拿不准的照片，按 `F` 逐个检查人脸。左右眼判断冲突时，引擎不会仅凭这一点淘汰照片。
+3. **从连拍里选一张。** 按 `G` 看网格，按 `C` 并排比较两帧。用 `Z` 同步放大，再拖动画面检查眼睛和焦点。按左右键选中要操作的一侧。
+4. **做决定。** 按 `P` 保留、`U` 复核、`X` 淘汰。**淘汰只做标记，不删除原片。** 在网格或胶片带里多选后，可以批量判定。
+5. **导出结果。** 打开「导出」，核对数量，选择复制保留照片或写入 XMP。**导出面向整个项目，当前筛选条件不会缩小导出范围。**
 
-- `npm run dev`：只启动前端开发服务器
-- `npm start`：只启动 Electron 壳层
+| [网格与批量判定](reports/desktop-review/02-grid.png) | [连拍双图对比](reports/desktop-review/04-compare.png) |
+| --- | --- |
+| ![网格中多张照片按保留、复核和淘汰标记](reports/desktop-review/02-grid.png) | ![左右并排比较清晰帧与模糊帧](reports/desktop-review/04-compare.png) |
 
-## 本地引擎
+已有项目可点「重新质检」更新机器建议。人工判定会保留。使用「全项目留最佳」前会弹出确认，若某组的推荐帧已被手动标为复核或淘汰，该组会被跳过。
 
-当前筛选主链路锁定本地模型，不调用云端 AI。分析器使用 YuNet ONNX 做人脸检测、OCEC ONNX 做闭眼识别，并保留 Haar 降级检测；同时输出曝光诊断，用于把明显欠曝/过曝照片打入复核。
+## 常用快捷键
 
-v1 的本地引擎策略偏保守：明显无法确认质量的照片会进入复核，避免把应保留照片直接淘汰。
+| 操作 | 默认按键 |
+| --- | --- |
+| 保留 / 复核 / 淘汰 | `P` / `U` / `X` |
+| 星级 / 清除星级 / 切换旗标 | `1` 到 `5` / `0` / `B` |
+| 切换网格与单张 / 打开灯箱 | `G` / 空格 |
+| 检查原始像素 / 轮流查看人脸 | `Z` / `F` |
+| 连选 / 逐张多选 | `Shift` + 单击 / `⌘` 或 `Ctrl` + 单击 |
+| 进入对比 / 退出 | `C` / `Esc` |
+| 对比时选择操作侧 / 更换候选帧 | `←` `→` / `↑` `↓` |
+| 撤销最近一次操作 | macOS 用 `⌘ Z`，Windows 用 `Ctrl + Z` |
 
-运行本地样例集评测：
+判定后默认前进到下一张。打开「筛选」可以关闭自动前进，也可以按文件名、格式、最低星级、旗标和连拍状态缩小浏览范围。
 
-```bash
-npm run eval:local
-```
+## 照片格式与导出
 
-也可以传入指定样例目录和清晰度阈值：
+- **JPG、JPEG、PNG** 可直接预览和质检。
+- **RAW** 识别 CR2、CR3、NEF、NRW、ARW、RAF、DNG。预览和质检使用 ExifTool 提取的内嵌预览图，效果取决于相机写入的预览。缺少可用预览时可能无法分析。拍摄 RAW + JPG 时，可在「筛选」里只看其中一种格式。
+- **复制保留照片** 会把原文件复制到项目目录内的 `VisionCull_Selected`。在「设置」中也可改为源目录旁的文件夹，或每次手动选择。
+- **写入 XMP** 会在原片旁写入同名的 `.xmp` 文件。可选保留、复核、淘汰或全部已判定。默认跳过已有文件，需更新时可选择合并。同名 RAW 和 JPG 共用一个 XMP 时优先采用 RAW 的判定。
 
-```bash
-npm run eval:local -- /path/to/photos 200
-```
+[查看导出面板](reports/desktop-review/05-export.png) · [查看偏好设置](reports/desktop-review/06-settings.png)
 
-评测摘要会输出 keep / reject / needsReview、检出人脸数、ONNX 就绪情况、检测器分布、曝光状态分布、按标签拆分的结果分布和主要原因，并写入 `reports/local-engine-latest.json` 方便复查具体样例。
+## 一万条模拟记录的交互实测
 
-## RAW / exiftool
+在 Apple M5 上连续切图 45 次，再按 `P` 保留 45 次。下表取三轮测试的中位数。
 
-开发环境优先使用项目本地 exiftool：
+| 指标 | 优化前 | 优化后 |
+| --- | ---: | ---: |
+| 保留并前进的响应时间中位数 | 20.8 ms | **3.5 ms** |
+| 方向键切图的响应时间中位数 | 4.6 ms | **3.0 ms** |
+| 连续操作期间的元数据请求 | 91 次 | **2 次** |
 
-```bash
-.local-tools/exiftool -ver
-```
+响应时间从按键事件派发算到读取下一次布局。测试模拟了进程间通信，不包含完整图像解码、屏幕呈现、模型推理或磁盘写入。[测试方法和限制](reports/desktop-review/README.md) · [逐轮数据](reports/desktop-review/metrics.csv)
 
-当前本机已验证版本为 `13.58`。如果 exiftool 不可用，RAW 预览和 RAW 元数据读取会进入降级状态；JPG/PNG 筛选、人工复核、照片导出和 XMP sidecar 写入仍可继续。
+## 从源码运行
 
-## 选片快捷键
-
-- 用 G 切换网格和单张，方向键移动，空格打开灯箱，Z 检查原始像素，F 轮流查看人脸。
-- 默认用 P 保留、U 复核、X 淘汰，1 到 5 设置星级，0 清除星级，B 切换旗标。判定后自动前进可在筛选面板关闭。
-- 按住 Shift 连选或用 Cmd/Ctrl 点选多张，再批量判定。Cmd/Ctrl + Z 撤销最近一次操作。
-- 按 C 进入双图对比，左右键选择操作侧，上下键切换候选帧，Z 同步放大。Esc 退出。
-- 筛选面板支持文件名、格式、最低星级、旗标和连拍组。筛选只改变工作台显示范围。全项目留最佳会先确认，并跳过推荐帧已被人工改判为复核或淘汰的组。
-
-## 导出
-
-- 照片导出会按偏好设置选择输出位置，并在完成后返回输出目录。
-- 导出作用于整个项目。XMP 可选保留、复核、淘汰或全部已判定，默认跳过已有文件，也可以选择合并。多个同名照片共用一个旁车文件时优先采用 RAW 的判定。
-
-## 验证
-
-```bash
-npm test
-npm run smoke
-npm run test:desktop
-npm run bench:ui
-```
-
-`npm test` 覆盖筛选、连拍锁定、项目迁移、缓存和导出。`npm run test:desktop` 使用临时项目和样片副本验证 Electron 实际工作流，需要本地 Python 分析器和 ExifTool。`npm run bench:ui` 以一万条模拟记录测量按键到布局的耗时。桌面测试和基准使用相邻的 `../test-photo-set` 样片目录。
-
-`npm run smoke` 检查以下项目
-
-- Electron 主进程脚本语法
-- 若干 Electron 核心模块语法
-- 前端生产构建
-- Python 分析器 daemon 基本可用性
-
-## 打包
-
-在对应系统上使用 Python 3.11、Node.js 22 和各自的原生构建工具。macOS 使用 Apple Silicon，Windows 使用 x64。
+桌面端使用 Electron 和 React，本地分析器使用 Python、YuNet、OCEC 和 MediaPipe。下面以 macOS 为例，使用 Node.js 22 和 Python 3.11。请在仓库根目录执行。
 
 ```bash
 npm ci
-python -m pip install -r python/requirements.txt pyinstaller==6.16.0
-python scripts/build-engine.py
-npm run pack:mac  # Windows 使用 npm run pack:win
-node scripts/verify-package.cjs
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r python/requirements.txt
+export EXIFTOOL_PATH="$PWD/node_modules/exiftool-vendored.pl/bin/exiftool"
+npm run dev:app
 ```
 
-产物位于 `release/`。GitHub Actions 的 Build and Release 流程先验证两个安装包，再生成 SHA-256 校验文件。手动运行并勾选 `create_draft` 会创建发布草稿。推送与 package.json 版本对应的 v 开头标签会触发正式发布。发布前同步更新 [版本说明](docs/release-notes.md)。
+`npm run dev:app` 会依次启动 Vite 和 Electron。仅调试前端可用 `npm run dev`。源码模式的分析器会查找 `.venv/bin/python3`，Windows 用户可直接使用上方安装包。
 
-## 设计参考
+<details>
+<summary>测试与本地评测</summary>
 
-- [UI/design.md](./UI/design.md)
-- `UI/白天模式/`
-- `UI/黑夜模式/`
+| 命令 | 检查内容 |
+| --- | --- |
+| `npm test` | 格式筛选、连拍、项目迁移、缓存与导出等回归测试 |
+| `npm run smoke` | 主进程脚本语法、前端构建和分析器启动。缺少 `.venv/bin/python` 时跳过分析器 |
+| `npm run test:desktop` | 在临时项目中用样片副本验证选片、撤销、导出、XMP 和重新加载 |
+| `npm run bench:ui` | 用一万条模拟记录测量交互延迟 |
+| `npm run eval:local -- /path/to/photos 200` | 递归评测指定目录中的 JPG 和 PNG，清晰度阈值为 200 |
 
-这些文件是当前桌面界面重做时的重要视觉参考，不属于运行时代码。
+桌面测试和界面基准依赖仓库外的 `../test-photo-set` 样片集，普通克隆不包含这些照片。本地评测会更新 `reports/local-engine-latest.json`。
 
-## 工作文档
+</details>
 
-- [桌面界面检查、截图和性能实测](reports/desktop-review/README.md)
+<details>
+<summary>构建和验证安装包</summary>
 
-- [docs/next-session-todo.md](./docs/next-session-todo.md)：下一次开新对话时优先阅读的待办与交接文档
-- [docs/refactor-audit.md](./docs/refactor-audit.md)：较早期的重构审计，部分结论已被后续实现覆盖
+使用目标平台原生环境，macOS 选 Apple Silicon，Windows 选 x64。准备好 Node.js 22 和 Python 3.11，在已激活的 Python 虚拟环境中执行以下命令。
 
-## 当前工程约定
+```bash
+npm ci
+npm test
+python -m pip install -r python/requirements.txt pyinstaller==6.16.0
+python scripts/build-engine.py
+```
 
-- 保持 Electron 路线，优先本地工作流。
-- 主进程职责尽量留在 `electron/services/` 和 `electron/ipc/`，避免重新堆回入口文件。
-- 渲染层新增页面或大块功能时，优先放进 `src/features/`，通用逻辑放进 `src/shared/`。
-- `src/legacy/` 中的旧组件默认不继续扩展，除非明确决定复用。
+macOS 执行 `npm run pack:mac`，Windows 执行 `npm run pack:win`。随后运行 `node scripts/verify-package.cjs` 检查打包资源、ExifTool 和分析器。安装包位于 `release/`。
+
+发布前同步更新 [package.json](package.json) 的版本和[版本说明](docs/release-notes.md)。[Build and Release](.github/workflows/build-release.yml) 在两个平台构建并验证后生成 SHA-256 清单。在 `main` 上手动运行并勾选 `create_draft` 可生成草稿。推送与版本号匹配的 `v` 标签会触发正式发布。
+
+</details>
+
+<details>
+<summary>源码导航</summary>
+
+- [Electron 主进程](electron/main.js) · [本地服务](electron/services/) · [进程通信](electron/ipc/)
+- [React 入口](src/app/App.jsx) · [项目库](src/features/project-overview/) · [选片工作台](src/features/photo-culling/) · [偏好设置](src/features/preferences/)
+- [判定逻辑](src/shared/results/) · [本地分析器](python/analyzer.py) · [模型文件](python/models/)
+
+</details>
+
+[mac]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.4.0/VisionCull-Pro-1.4.0-macOS-arm64.dmg
+[win]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.4.0/VisionCull-Pro-1.4.0-Windows-x64.exe
+[release]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/tag/v1.4.0
+[sums]: https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.4.0/SHA256SUMS.txt
