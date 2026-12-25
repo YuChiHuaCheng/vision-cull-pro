@@ -259,12 +259,15 @@ export default function PreferencesPage({
     const isCheckingUpdate = updateStatus === 'checking';
     const isDownloadingUpdate = updateStatus === 'downloading';
     const isMacPlatform = effectiveUpdate.platform !== 'win32';
+    const isSparkleEngine = effectiveUpdate.engine === 'sparkle';
 
     const handleCheckUpdates = async () => {
         if (isCheckingUpdate || isDownloadingUpdate) return;
         const result = await Bridge.checkForUpdates({ manual: true });
         if (!result) return;
-        if (result.status === 'available') {
+        if (result.engine === 'sparkle' && result.status === 'checking') {
+            pushToast('已打开 Sparkle 原生更新窗口检查版本');
+        } else if (result.status === 'available') {
             pushToast(`发现新版本 v${result.latestVersion}`);
         } else if (result.status === 'downloaded') {
             pushToast(`v${result.latestVersion} 安装包已下载，可直接安装`);
@@ -823,7 +826,16 @@ export default function PreferencesPage({
                                             </div>
                                         </div>
                                         <div className="flex flex-wrap items-center gap-2">
-                                            {effectiveUpdate.asset?.downloadUrl ? (
+                                            {isSparkleEngine ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={handleDownloadUpdate}
+                                                    className="btn-primary h-7 px-3 text-[11px]"
+                                                >
+                                                    <Download className="h-3 w-3" />
+                                                    打开 Sparkle 一键更新并重启
+                                                </button>
+                                            ) : effectiveUpdate.asset?.downloadUrl ? (
                                                 <button
                                                     type="button"
                                                     onClick={handleDownloadUpdate}
@@ -936,7 +948,9 @@ export default function PreferencesPage({
 
                             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-app-border pt-3 text-[11px] text-app-text-tertiary">
                                 <span>
-                                    更新源：GitHub Releases ({effectiveUpdate.repo || 'YuChiHuaCheng/vision-cull-pro'})
+                                    {isSparkleEngine
+                                        ? `更新引擎：Sparkle 2（macOS 原地自更新 · EdDSA 签名校验）`
+                                        : `更新源：GitHub Releases (${effectiveUpdate.repo || 'YuChiHuaCheng/vision-cull-pro'})`}
                                 </span>
                                 <span className="font-mono">
                                     {effectiveUpdate.checkedAt ? `上次检查 ${formatCheckTime(effectiveUpdate.checkedAt)}` : '尚未检查'}

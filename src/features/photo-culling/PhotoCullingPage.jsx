@@ -7,6 +7,7 @@ import {
     ChevronLeft,
     ChevronRight,
     ChevronsUpDown,
+    ClipboardCheck,
     Columns2,
     Contrast,
     Crown,
@@ -45,6 +46,8 @@ import InspectorPanel from './InspectorPanel';
 import { buildOrderedFaceEntries } from './FaceInspectorPanel';
 import KeepBestPreviewModal from './KeepBestPreviewModal';
 import ExportReviewModal from './ExportReviewModal';
+import CrossFrameFaceModal from './CrossFrameFaceModal';
+import DeliverablesDrawer from './DeliverablesDrawer';
 import RollingCounter from '../../shared/motion/RollingCounter';
 import RightDrawer from '../../shared/motion/RightDrawer';
 import PageToast from '../../shared/motion/PageToast';
@@ -79,6 +82,16 @@ import {
     getParentFolder,
 } from '../../shared/results/folder-tree';
 import {
+    evaluateDeliverables,
+    recordCopiedPhotosOnDeliverables,
+} from '../../shared/results/deliverables';
+import {
+    buildRawJpgPairIndex,
+    collapseRawJpgPairs,
+    expandPairedFiles,
+    inspectPairConflict,
+} from '../../shared/results/raw-jpg-pairs';
+import {
     buildXmpResults,
     countDecisions,
     createOverrideEntry,
@@ -89,7 +102,10 @@ import {
     indexDecisions,
     isOverrideLocked,
     keepBucket,
+    matchesPickFilter,
+    normalizePickRole,
     orderPhotos,
+    PICK_ROLES,
     resolveVerdict,
     resultMapFromScanResults,
     reviewBucket,
@@ -741,6 +757,8 @@ export default function PhotoCullingPage({
     photoMeta,
     setPhotoMeta,
     setPhotoRating,
+    deliverables = [],
+    setDeliverables,
     shortcutScheme = 'lightroom',
     shortcutPlatform = detectPlatform(),
     keybindings = null,
@@ -759,9 +777,10 @@ export default function PhotoCullingPage({
     onToggleSidebar,
     isMacElectron = false,
 }) {
-    // Export popover & modal state (5.3)
+    // Export popover & modal state (5.3 + v1.6 primary/backup split export)
     const [exportScope, setExportScope] = useState('all'); // 'all' | 'filtered' | 'selected'
     const [exportMode, setExportMode] = useState('copy'); // 'copy' | 'xmp'
+    const [exportPickFilter, setExportPickFilter] = useState('all'); // 'all' | 'primary' | 'backup' | 'picked'
     const [customExportDir, setCustomExportDir] = useState('');
     const [includePairedFiles, setIncludePairedFiles] = useState(false);
     const [writeManifest, setWriteManifest] = useState(false);
@@ -796,6 +815,15 @@ export default function PhotoCullingPage({
     const [facesOnly, setFacesOnly] = useState(false);
     const [query, setQuery] = useState('');
     const [flaggedOnly, setFlaggedOnly] = useState(false);
+    const [pickRoleFilter, setPickRoleFilter] = useState('all'); // 'all' | 'primary' | 'backup' | 'picked'
+    const [crossFrameModal, setCrossFrameModal] = useState(null); // { group, anchorFile, faceEntry } | null
+    const [crossFrameManualOverrides, setCrossFrameManualOverrides] = useState({}); // { [anchorKey]: { [fileName]: { faceKey?, box } } }
+    const [deliverablesOpen, setDeliverablesOpen] = useState(false);
+    const [combineRawJpg, setCombineRawJpg] = useState(() => localStorage.getItem('visioncull-combine-raw-jpg') !== 'off');
+    useEffect(() => { try { localStorage.setItem('visioncull-combine-raw-jpg', combineRawJpg ? 'on' : 'off'); } catch {} }, [combineRawJpg]);
+    const [pairPreferredFormat, setPairPreferredFormat] = useState(() => localStorage.getItem('visioncull-pair-pref-fmt') || 'jpg');
+    useEffect(() => { try { localStorage.setItem('visioncull-pair-pref-fmt', pairPreferredFormat); } catch {} }, [pairPreferredFormat]);
+    const [pairFormatOverrides, setPairFormatOverrides] = useState({});
     const gridColumns = useRef(1);
     const [view, setZoom] = useState(null);
     const undoStack = useRef([]);
@@ -947,9 +975,21 @@ export default function PhotoCullingPage({
     }, [draftGroupFingerprints.size, onDraftCountChange]);
 
     const resultsByFile = useMemo(() => resultMapFromScanResults(scanResults), [scanResults]);
+    const pairIndex = useMemo(
+        () => buildRawJpgPairIndex(photos, pairPreferredFormat),
+        [photos, pairPreferredFormat]
+    );
+    const projectCards = useMemo(
+        () => collapseRawJpgPairs(photos, pairIndex, {
+            enabled: combineRawJpg,
+            allowedTypes: ['raw', 'jpg', 'png'],
+            formatOverrides: pairFormatOverrides,
+        }),
+        [photos, pairIndex, combineRawJpg, pairFormatOverrides]
+    );
     const { groups, groupByFile, summary } = useMemo(
-        () => buildBurstGroups(photos, resultsByFile),
-        [photos, resultsByFile]
+        () => buildBurstGroups(projectCards, resultsByFile),
+        [projectCards, resultsByFile]
     );
 
     const burstEval = useMemo(
@@ -987,13 +1027,19 @@ export default function PhotoCullingPage({
         [currentFolderPath]
     );
     const folderScopedPhotos = useMemo(() => {
-        if (currentFolderPath === null || !effectiveFolderIndex.hasSubfolders) return photos;
-        return includeSubfolderPhotos
-            ? (currentFolderNode?.allPhotos || [])
-            : (currentFolderNode?.directPhotos || []);
-    }, [currentFolderPath, effectiveFolderIndex.hasSubfolders, includeSubfolderPhotos, currentFolderNode, photos]);
+        const scoped = (currentFolderPath === null || !effectiveFolderIndex.hasSubfolders)
+            ? photos
+            : (includeSubfolderPhotos
+                ? (currentFolderNode?.allPhotos || [])
+                : (currentFolderNode?.directPhotos || []));
+        return collapseRawJpgPairs(scoped, pairIndex, {
+            enabled: combineRawJpg,
+            allowedTypes: config.fileTypes,
+            formatOverrides: pairFormatOverrides,
+        });
+    }, [currentFolderPath, effectiveFolderIndex.hasSubfolders, includeSubfolderPhotos, currentFolderNode, photos, pairIndex, combineRawJpg, config.fileTypes, pairFormatOverrides]);
 
-    const metaFilter = (minRating || flaggedOnly) ? photoMeta : null;
+    const metaFilter = (minRating || flaggedOnly || pickRoleFilter !== 'all') ? photoMeta : null;
     const ratedPhotos = useMemo(() => {
         const term = query.trim().toLowerCase();
         const types = config.fileTypes;
@@ -1002,10 +1048,11 @@ export default function PhotoCullingPage({
             (!burstOnly || groupByFile.has(file)) &&
             (!facesOnly || (resultsByFile.get(file)?.faces?.length || 0) > 0) &&
             (!flaggedOnly || metaFilter[file]?.flagged) &&
+            (pickRoleFilter === 'all' || matchesPickFilter(metaFilter[file], pickRoleFilter)) &&
             (!minRating || (metaFilter[file]?.rating || 0) >= minRating) &&
             (!term || file.toLowerCase().includes(term)) &&
             types.includes(inferPhotoType(file).toLowerCase()));
-    }, [folderScopedPhotos, metaFilter, minRating, burstOnly, facesOnly, flaggedOnly, groupByFile, resultsByFile, query, config.fileTypes]);
+    }, [folderScopedPhotos, metaFilter, minRating, burstOnly, facesOnly, flaggedOnly, pickRoleFilter, groupByFile, resultsByFile, query, config.fileTypes]);
 
     const sorted = useMemo(() => orderPhotos(
         ratedPhotos,
@@ -1107,6 +1154,12 @@ export default function PhotoCullingPage({
     }, [activePhoto]);
 
     const activeOverride = activePhoto ? overrides[activePhoto] : null;
+    const activePair = activePhoto && combineRawJpg ? (pairIndex.pairByFile.get(activePhoto) || null) : null;
+    const activePairConflict = useMemo(
+        () => (activePair ? inspectPairConflict(activePair, resultsByFile, overrides) : null),
+        [activePair, resultsByFile, overrides]
+    );
+
     const activeSource = activePhoto ? getDecisionSource(activePhoto, resultsByFile, overrides) : DECISION_SOURCES.UNKNOWN;
     const activeSourceBadge = sourceBadgeMeta(activeSource);
     const activeMeta = photoMeta[activePhoto] || {};
@@ -1123,6 +1176,7 @@ export default function PhotoCullingPage({
         || (queues && queueFilter !== 'all')
         || minRating > 0
         || flaggedOnly
+        || pickRoleFilter !== 'all'
         || facesOnly
         || burstOnly
         || query.trim()
@@ -1131,6 +1185,7 @@ export default function PhotoCullingPage({
     const secondaryFilterCount = [
         Boolean(query.trim()),
         flaggedOnly,
+        pickRoleFilter !== 'all',
         facesOnly,
         minRating > 0,
         burstOnly,
@@ -1202,6 +1257,8 @@ export default function PhotoCullingPage({
             isFoldedCover ? true : group.bestFileName === fileName
         ));
         const isReviewGroup = Boolean(evalItem?.needsReview && isGroupCover && !inExpandedGroup);
+        const pairInfo = combineRawJpg ? (pairIndex.pairByFile.get(fileName) || null) : null;
+        const pairConflict = pairInfo ? inspectPairConflict(pairInfo, resultsByFile, overrides) : null;
         return {
             fileName,
             previewSrc: src && src + '?thumb',
@@ -1209,6 +1266,9 @@ export default function PhotoCullingPage({
             score: result?.score,
             rating: photoMeta[fileName]?.rating || 0,
             flagged: photoMeta[fileName]?.flagged,
+            pickRole: normalizePickRole(photoMeta[fileName]),
+            pairBadge: pairInfo ? pairInfo.badgeLabel : null,
+            pairConflict: pairConflict?.hasConflict ? pairConflict.summary : null,
             stackSize: isFoldedCover ? group.size : 1,
             inExpandedGroup,
             isBestInGroup: Boolean(group?.bestFileName === fileName && evalItem?.hasReliableBest),
@@ -1217,7 +1277,7 @@ export default function PhotoCullingPage({
             reviewGroupSize: isReviewGroup ? group.size : 0,
             reviewReason: evalItem?.primaryReason?.label || '',
         };
-    }, [groupByFile, burstEval.byFile, stackMode, expandedActiveGroupSet, getPhotoSrc, resultsByFile, overrides, photoMeta]);
+    }, [groupByFile, burstEval.byFile, stackMode, expandedActiveGroupSet, getPhotoSrc, resultsByFile, overrides, photoMeta, combineRawJpg, pairIndex]);
 
     // Prune multi-selection when filtering/folding hides previously selected photos, with explicit notice
     useEffect(() => {
@@ -1284,6 +1344,7 @@ export default function PhotoCullingPage({
         setBurstOnly(false);
         setFacesOnly(false);
         setFlaggedOnly(false);
+        setPickRoleFilter('all');
         setSortMode('time');
         setVerdictFilter('all');
         setQuery('');
@@ -1305,6 +1366,7 @@ export default function PhotoCullingPage({
         queueFilter,
         minRating,
         flaggedOnly,
+        pickRoleFilter,
         facesOnly,
         burstOnly,
         query,
@@ -1321,6 +1383,7 @@ export default function PhotoCullingPage({
         setQueueFilter(snap.queueFilter);
         setMinRating(snap.minRating);
         setFlaggedOnly(snap.flaggedOnly);
+        setPickRoleFilter(snap.pickRoleFilter || 'all');
         setFacesOnly(snap.facesOnly);
         setBurstOnly(snap.burstOnly);
         setQuery(snap.query);
@@ -1655,6 +1718,7 @@ export default function PhotoCullingPage({
             verdict: resolveVerdict(fileName, resultsByFile, overrides),
             isLocked: isOverrideLocked(overrides[fileName]),
             rating: photoMeta[fileName]?.rating,
+            pickRole: normalizePickRole(photoMeta[fileName]),
             score: result?.score,
             sharpnessScore: result?.sharpnessScore,
             reason: result?.reason,
@@ -1682,6 +1746,7 @@ export default function PhotoCullingPage({
                 score: result?.score,
                 sharpnessScore: result?.sharpnessScore,
                 rating: photoMeta[fileName]?.rating,
+                pickRole: normalizePickRole(photoMeta[fileName]),
                 faceSummary: getFaceInspectionSummary(result),
             };
         });
@@ -2046,8 +2111,16 @@ export default function PhotoCullingPage({
 
     const ratePhoto = (rating) => {
         if (!activePhoto || activeMeta.rating === rating) return;
-        recordEdit({ type: 'rating', fileName: activePhoto, rating: activeMeta.rating });
-        setPhotoRating(activePhoto, rating);
+        const targets = expandPairedFiles(activePhoto, pairIndex, combineRawJpg);
+        const prevRatings = Object.fromEntries(targets.map((f) => [f, photoMeta[f]?.rating]));
+        recordEdit({ type: 'rating', fileName: activePhoto, rating: activeMeta.rating, prevRatings });
+        setPhotoMeta((prev) => {
+            const next = { ...prev };
+            for (const f of targets) {
+                next[f] = { ...next[f], rating };
+            }
+            return next;
+        });
         if (rating < minRating) selectRelative(activeIndex + 1 < orderedPhotos.length ? 1 : -1);
     };
 
@@ -2066,11 +2139,54 @@ export default function PhotoCullingPage({
             flashElement(verdictBtnRefs.current[verdict], verdictBtnAnimRefs.current[verdict]);
         }
 
-        const prevOverride = overrides[fileName];
-        const previous = typeof prevOverride === 'string' ? prevOverride : prevOverride?.verdict;
-        if (previous !== verdict || (verdict && !isOverrideLocked(prevOverride))) {
-            recordEdit({ type: 'verdict', fileName, prevOverride });
-            replaceOverride(fileName, verdict ? createOverrideEntry(verdict, DECISION_SOURCES.MANUAL) : undefined);
+        const targets = expandPairedFiles(fileName, pairIndex, combineRawJpg);
+        const now = new Date().toISOString();
+        const batchPatch = {};
+        const prevOverridesMap = {};
+        const prevPickRolesMap = {};
+        let hasAnyChange = false;
+        let clearsAnyPick = false;
+
+        for (const f of targets) {
+            const prevOverride = overrides[f];
+            const previous = typeof prevOverride === 'string' ? prevOverride : prevOverride?.verdict;
+            const prevPickRole = normalizePickRole(photoMeta[f]);
+            const clearsPick = Boolean(prevPickRole && verdict && verdict !== VERDICTS.KEEP);
+            if (previous !== verdict || (verdict && !isOverrideLocked(prevOverride)) || clearsPick) {
+                hasAnyChange = true;
+                prevOverridesMap[f] = prevOverride;
+                batchPatch[f] = verdict ? createOverrideEntry(verdict, DECISION_SOURCES.MANUAL, { updatedAt: now }) : undefined;
+                if (clearsPick) {
+                    clearsAnyPick = true;
+                    prevPickRolesMap[f] = prevPickRole;
+                }
+            }
+        }
+
+        if (hasAnyChange) {
+            recordEdit({
+                type: 'verdict',
+                fileName,
+                prevOverride: overrides[fileName],
+                prevOverridesMap,
+                ...(clearsAnyPick ? { prevPickRolesMap } : {}),
+            });
+            if (Object.keys(batchPatch).length > 1) {
+                applyOverridesBatch(batchPatch);
+            } else {
+                replaceOverride(fileName, batchPatch[fileName]);
+            }
+            if (clearsAnyPick) {
+                setPhotoMeta((prev) => {
+                    const next = { ...prev };
+                    for (const f of Object.keys(prevPickRolesMap)) {
+                        const nextMeta = { ...next[f] };
+                        delete nextMeta.pickRole;
+                        next[f] = nextMeta;
+                    }
+                    return next;
+                });
+            }
         }
         if (comparison || compareReturnContext) return;
 
@@ -2128,8 +2244,38 @@ export default function PhotoCullingPage({
             return;
         }
         if (entry.type === 'flag') {
-            setPhotoMeta((prev) => ({ ...prev, [entry.fileName]: { ...prev[entry.fileName], flagged: entry.flagged } }));
+            const targets = entry.prevFlags ? Object.keys(entry.prevFlags) : [entry.fileName];
+            setPhotoMeta((prev) => {
+                const next = { ...prev };
+                for (const f of targets) {
+                    const prevVal = entry.prevFlags ? entry.prevFlags[f] : entry.flagged;
+                    next[f] = { ...next[f], flagged: prevVal };
+                }
+                return next;
+            });
             if (!entry.flagged) setFlaggedOnly(false);
+            onSelectPhoto(entry.fileName);
+            return;
+        }
+        if (entry.type === 'pick_role') {
+            const targets = entry.prevPickRolesMap ? Object.keys(entry.prevPickRolesMap) : [entry.fileName];
+            setPhotoMeta((prev) => {
+                const next = { ...prev };
+                for (const f of targets) {
+                    const nextMeta = { ...next[f] };
+                    const prevRole = entry.prevPickRolesMap ? entry.prevPickRolesMap[f] : entry.prevPickRole;
+                    if (prevRole) nextMeta.pickRole = prevRole;
+                    else delete nextMeta.pickRole;
+                    next[f] = nextMeta;
+                }
+                return next;
+            });
+            if (entry.prevOverridesMap && Object.keys(entry.prevOverridesMap).length) {
+                applyOverridesBatch(entry.prevOverridesMap);
+            } else if (entry.changedOverride) {
+                replaceOverride(entry.fileName, entry.prevOverride);
+            }
+            if (!entry.prevPickRole && pickRoleFilter !== 'all') setPickRoleFilter('all');
             onSelectPhoto(entry.fileName);
             return;
         }
@@ -2138,17 +2284,37 @@ export default function PhotoCullingPage({
         let rating = photoMeta[fileName]?.rating;
         if (entry.type === 'rating') {
             rating = entry.rating;
-            if (rating === undefined) {
-                setPhotoMeta((prev) => {
-                    const meta = { ...prev[fileName] };
-                    delete meta.rating;
-                    return { ...prev, [fileName]: meta };
-                });
-            } else {
-                setPhotoRating(fileName, rating);
-            }
+            const prevRatings = entry.prevRatings || { [fileName]: rating };
+            setPhotoMeta((prev) => {
+                const next = { ...prev };
+                for (const [f, prevVal] of Object.entries(prevRatings)) {
+                    const meta = { ...next[f] };
+                    if (prevVal === undefined) delete meta.rating;
+                    else meta.rating = prevVal;
+                    next[f] = meta;
+                }
+                return next;
+            });
         } else {
-            replaceOverride(fileName, prevOverride);
+            if (entry.prevOverridesMap && Object.keys(entry.prevOverridesMap).length > 1) {
+                applyOverridesBatch(entry.prevOverridesMap);
+            } else {
+                replaceOverride(fileName, prevOverride);
+            }
+            if (entry.prevPickRolesMap) {
+                setPhotoMeta((prev) => {
+                    const next = { ...prev };
+                    for (const [f, r] of Object.entries(entry.prevPickRolesMap)) {
+                        next[f] = { ...next[f], pickRole: r };
+                    }
+                    return next;
+                });
+            } else if (entry.prevPickRole) {
+                setPhotoMeta((prev) => ({
+                    ...prev,
+                    [fileName]: { ...prev[fileName], pickRole: entry.prevPickRole },
+                }));
+            }
             verdict = resolveVerdict(fileName, resultsByFile, { [fileName]: prevOverride });
         }
         if (verdictFilter !== 'all' && verdict !== verdictFilter) setVerdictFilter('all');
@@ -2161,12 +2327,91 @@ export default function PhotoCullingPage({
     };
 
     const togglePhotoMeta = (fileName, key) => {
-        recordEdit({ type: 'flag', fileName, flagged: photoMeta[fileName]?.flagged });
-        setPhotoMeta((prev) => ({
-            ...prev,
-            [fileName]: { ...prev[fileName], [key]: !prev[fileName]?.[key] },
-        }));
+        const targets = expandPairedFiles(fileName, pairIndex, combineRawJpg);
+        const nextVal = !photoMeta[fileName]?.[key];
+        const prevFlags = Object.fromEntries(targets.map((f) => [f, photoMeta[f]?.[key]]));
+        recordEdit({ type: 'flag', fileName, flagged: photoMeta[fileName]?.flagged, prevFlags });
+        setPhotoMeta((prev) => {
+            const next = { ...prev };
+            for (const f of targets) {
+                next[f] = { ...next[f], [key]: nextVal };
+            }
+            return next;
+        });
     };
+
+    const setPhotoPickRole = useCallback((fileName, nextRole) => {
+        if (!fileName) return;
+        const normalizedNext = normalizePickRole(nextRole);
+        const targets = expandPairedFiles(fileName, pairIndex, combineRawJpg);
+        const prevPickRole = normalizePickRole(photoMeta[fileName]);
+        const anyDiff = targets.some((f) => normalizePickRole(photoMeta[f]) !== normalizedNext);
+        if (!anyDiff) return;
+
+        const now = new Date().toISOString();
+        const prevPickRolesMap = {};
+        const prevOverridesMap = {};
+        const overridePatch = {};
+        for (const f of targets) {
+            prevPickRolesMap[f] = normalizePickRole(photoMeta[f]);
+            const curV = resolveVerdict(f, resultsByFile, overrides);
+            const prevOv = overrides[f];
+            if (normalizedNext && (curV !== VERDICTS.KEEP || !isOverrideLocked(prevOv))) {
+                prevOverridesMap[f] = prevOv;
+                overridePatch[f] = createOverrideEntry(VERDICTS.KEEP, DECISION_SOURCES.MANUAL, { updatedAt: now });
+            }
+        }
+
+        recordEdit({
+            type: 'pick_role',
+            fileName,
+            prevPickRole,
+            prevPickRolesMap,
+            changedOverride: Object.keys(overridePatch).length > 0,
+            prevOverride: overrides[fileName],
+            prevOverridesMap,
+        });
+
+        setPhotoMeta((prev) => {
+            const next = { ...prev };
+            for (const f of targets) {
+                const nextMeta = { ...next[f] };
+                if (normalizedNext) nextMeta.pickRole = normalizedNext;
+                else delete nextMeta.pickRole;
+                next[f] = nextMeta;
+            }
+            return next;
+        });
+
+        if (Object.keys(overridePatch).length > 0) {
+            applyOverridesBatch(overridePatch);
+        }
+
+        const label = normalizedNext === PICK_ROLES.PRIMARY
+            ? '主选'
+            : normalizedNext === PICK_ROLES.BACKUP
+                ? '备选'
+                : '取消主备标记';
+        showNotice(`${fileName.split('/').pop()} → ${label}${targets.length > 1 ? '（已同步 RAW+JPG）' : ''}`);
+    }, [photoMeta, resultsByFile, overrides, applyOverridesBatch, showNotice, pairIndex, combineRawJpg]);
+
+    const handleSwitchPairMember = useCallback((pairId, memberFile) => {
+        if (!pairId || !memberFile) return;
+        setPairFormatOverrides((prev) => ({ ...prev, [pairId]: memberFile }));
+        onSelectPhoto(memberFile);
+    }, [onSelectPhoto]);
+
+    const handleResolvePairConflict = useCallback((pairInfo, targetVerdict) => {
+        if (!pairInfo?.files?.length || !targetVerdict) return;
+        const now = new Date().toISOString();
+        const changes = pairInfo.files.map((fileName) => ({
+            fileName,
+            prevOverride: overrides[fileName],
+            nextOverride: createOverrideEntry(targetVerdict, DECISION_SOURCES.MANUAL, { updatedAt: now }),
+        }));
+        applyChanges(changes);
+        showNotice(`已将 ${pairInfo.stem}（RAW+JPG）统一为${statusLabel(targetVerdict)} · ⌘Z 撤销`);
+    }, [overrides, applyChanges, showNotice]);
 
     const selectRelative = (direction) => {
         if (activeIndex < 0) return;
@@ -2273,7 +2518,16 @@ export default function PhotoCullingPage({
         onSetShortcutsOpen?.(true);
     };
 
-    const modalOpen = Boolean(keepBestModalOpen || exportModalState);
+    const deliverablesEval = useMemo(() => evaluateDeliverables(deliverables, {
+        photos,
+        resultsByFile,
+        overrides,
+        photoMeta,
+        checkScope: 'all',
+        pairByFile: combineRawJpg ? pairIndex.pairByFile : null,
+    }), [deliverables, photos, resultsByFile, overrides, photoMeta, combineRawJpg, pairIndex]);
+
+    const modalOpen = Boolean(keepBestModalOpen || exportModalState || crossFrameModal || deliverablesOpen);
 
     const onKeyDown = useEffectEvent((event) => {
         const { target, key, ctrlKey, metaKey, altKey } = event;
@@ -2481,21 +2735,24 @@ export default function PhotoCullingPage({
         if (queues && queueFilter !== 'all') parts.push(queueLabels[verdictFilter]?.[queueFilter]);
         if (minRating > 0) parts.push(minRating === 5 ? '五星' : `≥${minRating}星`);
         if (flaggedOnly) parts.push('旗标');
+        if (pickRoleFilter === 'primary') parts.push('仅主选');
+        else if (pickRoleFilter === 'backup') parts.push('仅备选');
+        else if (pickRoleFilter === 'picked') parts.push('主选+备选');
         if (facesOnly) parts.push('含人脸');
         if (burstOnly) parts.push('连拍');
         if (query.trim()) parts.push(`「${query.trim()}」`);
         if (config.fileTypes.length < 3) parts.push(config.fileTypes.join('/').toUpperCase());
         return parts.length ? parts.join(' · ') : '当前筛选';
-    }, [verdictFilter, queues, queueFilter, minRating, flaggedOnly, facesOnly, burstOnly, query, config.fileTypes]);
+    }, [verdictFilter, queues, queueFilter, minRating, flaggedOnly, pickRoleFilter, facesOnly, burstOnly, query, config.fileTypes]);
 
     const exportScopeData = useMemo(() => {
         const selectedArr = [...selectedMulti].filter((f) => photos.includes(f));
         const scopes = {
-            all: photos,
+            all: combineRawJpg ? projectCards : photos,
             filtered: orderedPhotos,
             selected: selectedArr,
         };
-        const matchForMode = (list) => {
+        const matchBaseForMode = (list) => {
             if (exportMode === 'copy') {
                 return list.filter((f) => resolveVerdict(f, resultsByFile, overrides) === VERDICTS.KEEP);
             }
@@ -2504,6 +2761,17 @@ export default function PhotoCullingPage({
                 if (v === VERDICTS.FAILED || v === VERDICTS.UNKNOWN) return false;
                 return xmpPolicy === 'all' ? ['keep', 'review', 'reject'].includes(v) : v === xmpPolicy;
             });
+        };
+        const matchForMode = (list) => matchBaseForMode(list).filter((f) => matchesPickFilter(photoMeta[f], exportPickFilter));
+
+        const baseForActiveScope = matchBaseForMode(
+            exportScope === 'selected' ? scopes.selected : exportScope === 'filtered' ? scopes.filtered : scopes.all
+        );
+        const pickCounts = {
+            all: baseForActiveScope.length,
+            primary: baseForActiveScope.filter((f) => normalizePickRole(photoMeta[f]) === PICK_ROLES.PRIMARY).length,
+            backup: baseForActiveScope.filter((f) => normalizePickRole(photoMeta[f]) === PICK_ROLES.BACKUP).length,
+            picked: baseForActiveScope.filter((f) => Boolean(normalizePickRole(photoMeta[f]))).length,
         };
 
         const allMatched = matchForMode(scopes.all);
@@ -2520,16 +2788,25 @@ export default function PhotoCullingPage({
                 ? filteredMatched
                 : allMatched;
 
-        const scopeLabel = exportScope === 'selected'
+        const baseScopeLabel = exportScope === 'selected'
             ? '仅选中'
             : exportScope === 'filtered'
                 ? (hasActiveScopeFilter ? `当前筛选 · ${filterScopeSummary}` : '当前筛选')
                 : '全项目';
+        const pickSuffix = exportPickFilter === 'primary'
+            ? ' · 仅主选'
+            : exportPickFilter === 'backup'
+                ? ' · 仅备选'
+                : exportPickFilter === 'picked'
+                    ? ' · 主选+备选'
+                    : '';
+        const scopeLabel = `${baseScopeLabel}${pickSuffix}`;
 
         return {
             selectedRawCount: selectedArr.length,
             selectedExcluded,
             foldedFilteredMatched,
+            pickCounts,
             counts: {
                 all: allMatched.length,
                 filtered: filteredMatched.length,
@@ -2539,8 +2816,8 @@ export default function PhotoCullingPage({
             scopeLabel,
         };
     }, [
-        selectedMulti, photos, orderedPhotos, exportMode, exportScope, xmpPolicy,
-        resultsByFile, overrides, stackMode, gridMode, stripPositions, hasActiveScopeFilter, filterScopeSummary,
+        selectedMulti, photos, projectCards, combineRawJpg, orderedPhotos, exportMode, exportScope, exportPickFilter, xmpPolicy,
+        resultsByFile, overrides, photoMeta, stackMode, gridMode, stripPositions, hasActiveScopeFilter, filterScopeSummary,
     ]);
 
     const handlePickCustomExportDir = async () => {
@@ -2642,8 +2919,32 @@ export default function PhotoCullingPage({
             });
         }
 
+        // v1.6 #2 Deliverables completeness check: full export checks all items, scoped/teaser export checks promised items only.
+        if (deliverables.length > 0) {
+            const delivScope = exportScope === 'all' ? 'all' : 'teaser';
+            const delivCheck = evaluateDeliverables(deliverables, {
+                photos,
+                resultsByFile,
+                overrides,
+                photoMeta,
+                batchFiles: matchedFiles,
+                checkScope: delivScope,
+                pairByFile: combineRawJpg ? pairIndex.pairByFile : null,
+            });
+            for (const gap of delivCheck.gaps) {
+                batchRisks.push({
+                    type: `deliverable-${gap.item.id}`,
+                    count: 1,
+                    label: `${delivScope === 'teaser' ? '预告必交' : '必交缺项'}「${gap.item.title}」· ${gap.statusLabel}（${gap.detail}）`,
+                    sampleFileName: gap.jumpFile || undefined,
+                    actionLabel: gap.jumpFile ? '查看候选' : undefined,
+                    openDeliverables: true,
+                });
+            }
+        }
+
         return { copyItems, xmpResults, manifestRows, verdictsByFile, manualLockedByFile, batchRisks };
-    }, [exportModalState, currentProject, exportScopeData.activeMatched, resultsByFile, overrides, photoMeta, photos, burstEval.byFile]);
+    }, [exportModalState, currentProject, exportScope, exportScopeData.activeMatched, resultsByFile, overrides, photoMeta, photos, burstEval.byFile, deliverables]);
 
     const effectiveExportDir = config.defaultExportStrategy === 'default'
         ? (customExportDir || config.defaultExportDir || '')
@@ -2979,6 +3280,31 @@ export default function PhotoCullingPage({
                                 </div>
 
                                 <div className="space-y-2 border-t border-app-border pt-2.5">
+                                    <div>
+                                        <div className="field-label">选片层级</div>
+                                        <div className="grid grid-cols-4 gap-1" role="group" aria-label="按主选备选筛选">
+                                            {[
+                                                { key: 'all', label: '全部' },
+                                                { key: 'primary', label: '主选' },
+                                                { key: 'backup', label: '备选' },
+                                                { key: 'picked', label: '主+备' },
+                                            ].map((opt) => (
+                                                <button
+                                                    key={opt.key}
+                                                    type="button"
+                                                    aria-pressed={pickRoleFilter === opt.key}
+                                                    onClick={() => setPickRoleFilter(opt.key)}
+                                                    className={`h-6 rounded-[4px] border font-mono text-[10px] transition-colors ${
+                                                        pickRoleFilter === opt.key
+                                                            ? 'border-app-text bg-card-soft font-medium text-app-text'
+                                                            : 'border-app-border bg-input text-app-text-secondary hover:border-app-border-strong'
+                                                    }`}
+                                                >
+                                                    {opt.label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
                                     <label className="flex cursor-pointer items-center justify-between text-xs text-app-text-secondary">
                                         <span>仅看旗标照片</span>
                                         <button
@@ -3092,6 +3418,26 @@ export default function PhotoCullingPage({
                         </button>
                     )}
 
+                    {/* Deliverables checklist quick pill (only appears in topbar once user has created items) */}
+                    {deliverablesEval.counts.total > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => setDeliverablesOpen(true)}
+                            title={`必交环节清单：已就绪 ${deliverablesEval.counts.ready}/${deliverablesEval.counts.total}，缺项 ${deliverablesEval.counts.gaps}`}
+                            className={`toolbar-chip toolbar-chip-bordered ${
+                                deliverablesEval.counts.gaps > 0
+                                    ? 'border-warning/45 bg-warning/[0.08] text-warning hover:border-warning'
+                                    : 'text-app-text-secondary hover:text-app-text'
+                            }`}
+                        >
+                            <ClipboardCheck className="h-3 w-3 shrink-0" />
+                            <span>必交</span>
+                            <span className="font-mono tabular-nums">
+                                {deliverablesEval.counts.ready}/{deliverablesEval.counts.total}
+                            </span>
+                        </button>
+                    )}
+
                     {/* Overflow menu (⋯): batch keep-best, rescan, grid density, session view toggles, shortcuts */}
                     <div className="relative">
                         <button
@@ -3107,6 +3453,63 @@ export default function PhotoCullingPage({
 
                         {openPopover === 'more' && (
                             <div className="popover-panel absolute right-0 top-9 z-40 w-[256px] space-y-2 p-2">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setOpenPopover(null);
+                                        setDeliverablesOpen(true);
+                                    }}
+                                    className="flex w-full items-center justify-between gap-2 rounded-[4px] px-2.5 py-1.5 text-left text-xs text-app-text transition-colors hover:bg-card-soft"
+                                >
+                                    <span className="flex items-center gap-2">
+                                        <ClipboardCheck className="h-3.5 w-3.5 text-app-text-secondary" />
+                                        <span>必交环节清单…</span>
+                                    </span>
+                                    <span className="font-mono text-[10px] tabular-nums text-app-text-tertiary">
+                                        {deliverablesEval.counts.total > 0
+                                            ? `${deliverablesEval.counts.ready}/${deliverablesEval.counts.total}`
+                                            : '新建'}
+                                    </span>
+                                </button>
+                                {pairIndex.pairedCount > 0 && (
+                                    <div className="space-y-1.5 rounded-[4px] border border-app-border bg-input/70 px-2.5 py-2">
+                                        <label className="flex cursor-pointer items-center justify-between text-[11px] text-app-text">
+                                            <span>RAW+JPG 合卡 ({pairIndex.pairedCount} 对)</span>
+                                            <button
+                                                type="button"
+                                                aria-pressed={combineRawJpg}
+                                                onClick={() => setCombineRawJpg((v) => !v)}
+                                                className={`switch ${combineRawJpg ? 'switch-on' : ''}`}
+                                            >
+                                                <span />
+                                            </button>
+                                        </label>
+                                        {combineRawJpg && (
+                                            <div className="flex items-center justify-between text-[10.5px] text-app-text-tertiary">
+                                                <span>默认代表格式</span>
+                                                <div className="flex items-center gap-1 font-mono text-[10px]">
+                                                    {['jpg', 'raw'].map((fmt) => (
+                                                        <button
+                                                            key={fmt}
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setPairPreferredFormat(fmt);
+                                                                setPairFormatOverrides({});
+                                                            }}
+                                                            className={`rounded-[3px] border px-1.5 py-0.5 uppercase ${
+                                                                pairPreferredFormat === fmt
+                                                                    ? 'border-app-text bg-card-soft text-app-text'
+                                                                    : 'border-app-border text-app-text-secondary'
+                                                            }`}
+                                                        >
+                                                            {fmt}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
                                 {summary.groupCount > 0 && (
                                     <button
                                         type="button"
@@ -3362,6 +3765,39 @@ export default function PhotoCullingPage({
                                         )}
                                     </div>
                                 )}
+
+                                {/* Pick tier split export selector (v1.6 primary/backup) */}
+                                <div className="space-y-1">
+                                    <div className="flex items-center justify-between text-[10.5px] text-app-text-tertiary">
+                                        <span>选片层级（主选 / 备选分选导出）</span>
+                                        <span className="font-mono tabular-nums">
+                                            主 {exportScopeData.pickCounts.primary} · 备 {exportScopeData.pickCounts.backup}
+                                        </span>
+                                    </div>
+                                    <div className="grid grid-cols-4 gap-1" role="group" aria-label="导出选片层级">
+                                        {[
+                                            { key: 'all', label: '全部', count: exportScopeData.pickCounts.all },
+                                            { key: 'primary', label: '主选', count: exportScopeData.pickCounts.primary },
+                                            { key: 'backup', label: '备选', count: exportScopeData.pickCounts.backup },
+                                            { key: 'picked', label: '主+备', count: exportScopeData.pickCounts.picked },
+                                        ].map((opt) => (
+                                            <button
+                                                key={opt.key}
+                                                type="button"
+                                                aria-pressed={exportPickFilter === opt.key}
+                                                onClick={() => setExportPickFilter(opt.key)}
+                                                className={`flex h-7 flex-col items-center justify-center rounded-[4px] border font-mono text-[9.5px] leading-tight transition-colors ${
+                                                    exportPickFilter === opt.key
+                                                        ? 'border-app-text bg-card-soft font-semibold text-app-text'
+                                                        : 'border-app-border bg-input text-app-text-secondary hover:border-app-border-strong'
+                                                }`}
+                                            >
+                                                <span>{opt.label}</span>
+                                                <span className="text-[9px] tabular-nums opacity-75">{opt.count}</span>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
 
                                 {/* Segmented operation switch: Copy Originals vs Write XMP */}
                                 <div className="grid grid-cols-2 rounded-[5px] border border-app-border bg-input p-0.5" role="tablist">
@@ -3850,6 +4286,7 @@ export default function PhotoCullingPage({
                             undoCount={undoCount}
                             inCompareMode={true}
                             onChooseVerdict={(v) => setVerdict(activePhoto, v)}
+                            onSetPickRole={setPhotoPickRole}
                             onClearOverride={(f) => setVerdict(f, undefined)}
                             onRatePhoto={ratePhoto}
                             onToggleFlag={(f) => togglePhotoMeta(f, 'flagged')}
@@ -3857,7 +4294,16 @@ export default function PhotoCullingPage({
                             onSelectMember={selectMember}
                             onCompareGroup={(needsRev) => (needsRev && activeGroupEval ? startBurstReview(activeGroupEval.fingerprint) : openComparison())}
                             onKeepBestGroup={keepBestSingleGroup}
+                            onOpenCrossFrameFace={(faceEntry) => {
+                                if (activeGroup && activePhoto) {
+                                    setCrossFrameModal({ group: activeGroup, anchorFile: activePhoto, faceEntry });
+                                }
+                            }}
                             onOpenShortcuts={openShortcutsDrawer}
+                            activePair={activePair}
+                            activePairConflict={activePairConflict}
+                            onSwitchPairMember={handleSwitchPairMember}
+                            onResolvePairConflict={handleResolvePairConflict}
                         />
                     )}
                 </div>
@@ -4123,6 +4569,7 @@ export default function PhotoCullingPage({
                         undoCount={undoCount}
                         inCompareMode={false}
                         onChooseVerdict={chooseVerdict}
+                        onSetPickRole={setPhotoPickRole}
                         onClearOverride={(f) => setVerdict(f, undefined)}
                         onRatePhoto={ratePhoto}
                         onToggleFlag={(f) => togglePhotoMeta(f, 'flagged')}
@@ -4130,7 +4577,16 @@ export default function PhotoCullingPage({
                         onSelectMember={selectMember}
                         onCompareGroup={(needsRev) => (needsRev && activeGroupEval ? startBurstReview(activeGroupEval.fingerprint) : openComparison())}
                         onKeepBestGroup={keepBestSingleGroup}
+                        onOpenCrossFrameFace={(faceEntry) => {
+                            if (activeGroup && activePhoto) {
+                                setCrossFrameModal({ group: activeGroup, anchorFile: activePhoto, faceEntry });
+                            }
+                        }}
                         onOpenShortcuts={openShortcutsDrawer}
+                        activePair={activePair}
+                        activePairConflict={activePairConflict}
+                        onSwitchPairMember={handleSwitchPairMember}
+                        onResolvePairConflict={handleResolvePairConflict}
                     />
                 </div>
             )}
@@ -4200,13 +4656,75 @@ export default function PhotoCullingPage({
                         setExportModalState(null);
                         selectMember(fileName);
                     }}
-                    onBatchComplete={(record) => setLastExportBatch(record)}
+                    onOpenDeliverables={() => {
+                        setExportModalState(null);
+                        setDeliverablesOpen(true);
+                    }}
+                    onBatchComplete={(record) => {
+                        setLastExportBatch(record);
+                        if (record?.mode === 'copy' && setDeliverables && Array.isArray(record.items)) {
+                            const copiedPrimary = record.items
+                                .filter((item) => item.status === 'copied' && item.role !== 'paired')
+                                .map((item) => item.fileName);
+                            if (copiedPrimary.length) {
+                                setDeliverables((prev) => recordCopiedPhotosOnDeliverables(prev, copiedPrimary));
+                            }
+                        }
+                    }}
                     onClose={() => {
                         setExportModalState(null);
                         if (config.defaultExportStrategy !== 'default') setCustomExportDir('');
                     }}
                 />
             )}
+
+            {/* v1.6 #2 Deliverables / Shot-list Checklist Drawer */}
+            {setDeliverables && (
+                <DeliverablesDrawer
+                    open={deliverablesOpen}
+                    onClose={() => setDeliverablesOpen(false)}
+                    deliverables={deliverables}
+                    setDeliverables={setDeliverables}
+                    evaluation={deliverablesEval}
+                    activePhoto={activePhoto}
+                    activeGroup={activeGroup}
+                    selectedFiles={[...selectedMulti].filter((f) => photos.includes(f))}
+                    projectType={currentProject?.type || ''}
+                    onJumpToPhoto={(fileName) => selectMember(fileName)}
+                    onShowNotice={showNotice}
+                />
+            )}
+
+            {/* v1.6 #1 Cross-frame face comparison workbench */}
+            <CrossFrameFaceModal
+                open={Boolean(crossFrameModal)}
+                group={crossFrameModal?.group || null}
+                anchorFile={crossFrameModal?.anchorFile || null}
+                initialFaceEntry={crossFrameModal?.faceEntry || null}
+                resultsByFile={resultsByFile}
+                overrides={overrides}
+                photoMeta={photoMeta}
+                getPhotoSrc={getPhotoSrc}
+                manualOverridesByAnchor={crossFrameManualOverrides}
+                onSetManualOverride={(anchorKey, fileName, overrideVal) => {
+                    setCrossFrameManualOverrides((prev) => ({
+                        ...prev,
+                        [anchorKey]: { ...(prev[anchorKey] || {}), [fileName]: overrideVal },
+                    }));
+                }}
+                onClearManualOverride={(anchorKey, fileName) => {
+                    setCrossFrameManualOverrides((prev) => {
+                        const groupMap = { ...(prev[anchorKey] || {}) };
+                        delete groupMap[fileName];
+                        return { ...prev, [anchorKey]: groupMap };
+                    });
+                }}
+                onSetPickRole={setPhotoPickRole}
+                onJumpToFrame={(fileName) => {
+                    selectMember(fileName);
+                }}
+                onClose={() => setCrossFrameModal(null)}
+            />
 
             {/* Fullscreen optical darkroom lightbox */}
             {isLightboxOpen && activePhoto ? (

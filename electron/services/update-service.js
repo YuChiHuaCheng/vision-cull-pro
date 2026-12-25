@@ -145,6 +145,22 @@ function extractSha256(digest) {
     return match ? match[1].toLowerCase() : null;
 }
 
+function loadPackagedSparkleBridge({ app, platform }) {
+    if (platform !== 'darwin' || !app?.isPackaged) return null;
+    const resourcesPath = process.resourcesPath;
+    if (!resourcesPath) return null;
+    const addonPath = path.join(resourcesPath, 'native', 'sparkle-bridge.node');
+    const frameworkPath = path.resolve(resourcesPath, '..', 'Frameworks', 'Sparkle.framework');
+    if (!fs.existsSync(addonPath) || !fs.existsSync(frameworkPath)) return null;
+    try {
+        // eslint-disable-next-line global-require, import/no-dynamic-require
+        return require(addonPath);
+    } catch (error) {
+        console.warn('[Updater] Failed to load Sparkle native bridge, falling back to GitHub Releases:', error.message);
+        return null;
+    }
+}
+
 function createUpdateService({
     app,
     shellModule,
@@ -153,10 +169,15 @@ function createUpdateService({
     platform = process.platform,
     arch = process.arch,
     onStatusChange,
+    sparkleBridge,
+    sparkleFeedUrl,
 } = {}) {
     const effectiveRepo = process.env.VISIONCULL_UPDATE_REPO || repo || DEFAULT_UPDATE_REPO;
     const releasesPageUrl = `https://github.com/${effectiveRepo}/releases`;
     const latestApiUrl = `https://api.github.com/repos/${effectiveRepo}/releases/latest`;
+    const effectiveSparkleFeedUrl = process.env.LUMICULL_SPARKLE_FEED_URL
+        || sparkleFeedUrl
+        || `https://github.com/${effectiveRepo}/releases/latest/download/appcast.xml`;
     const getFetch = () => fetchImpl || globalThis.fetch;
 
     const currentVersion = (() => {
@@ -177,6 +198,8 @@ function createUpdateService({
 
     let state = {
         status: 'idle',
+        engine: 'github-releases',
+        feedUrl: null,
         repo: effectiveRepo,
         currentVersion,
         latestVersion: null,
@@ -196,6 +219,8 @@ function createUpdateService({
 
     let activeCheckController = null;
     let activeDownloadController = null;
+    let activeSparkle = null;
+    let sparkleInitAttempted = false;
 
     const emit = (patch = {}) => {
         state = { ...state, ...patch };
@@ -203,6 +228,70 @@ function createUpdateService({
             onStatusChange?.({ ...state });
         } catch { /* ignore listener errors */ }
         return { ...state };
+    };
+
+    const ensureSparkle = () => {
+        if (sparkleInitAttempted) return activeSparkle;
+        sparkleInitAttempted = true;
+        const candidate = sparkleBridge !== undefined
+            ? sparkleBridge
+            : loadPackagedSparkleBridge({ app, platform });
+        if (!candidate || typeof candidate.init !== 'function') return null;
+
+        try {
+            const initRes = candidate.init(effectiveSparkleFeedUrl, (evt) => {
+                if (!evt || typeof evt !== 'object') return;
+                const checkedAt = new Date().toISOString();
+                if (evt.type === 'available') {
+                    const nextVer = String(evt.version || '').trim().replace(/^v/i, '');
+                    emit({
+                        status: 'available',
+                        latestVersion: nextVer || state.latestVersion,
+                        releaseName: nextVer ? `LumiCull 择光 v${nextVer}` : state.releaseName,
+                        checkedAt,
+                        error: null,
+                    });
+                } else if (evt.type === 'up-to-date') {
+                    emit({
+                        status: 'up-to-date',
+                        latestVersion: currentVersion,
+                        checkedAt,
+                        error: null,
+                    });
+                } else if (evt.type === 'error') {
+                    emit({
+                        status: 'error',
+                        checkedAt,
+                        error: evt.message || 'Sparkle 检查更新失败',
+                    });
+                } else if (evt.type === 'cycle-finished' && state.status === 'checking') {
+                    emit({
+                        status: state.latestVersion && compareSemver(state.latestVersion, currentVersion) > 0 ? 'available' : 'up-to-date',
+                        checkedAt,
+                        error: null,
+                    });
+                }
+            });
+            if (initRes?.ok) {
+                activeSparkle = candidate;
+                state = { ...state, engine: 'sparkle', feedUrl: effectiveSparkleFeedUrl };
+            } else {
+                console.warn('[Updater] Sparkle init declined, using GitHub Releases fallback:', initRes?.error || 'unknown');
+            }
+        } catch (error) {
+            console.warn('[Updater] Sparkle init threw, using GitHub Releases fallback:', error.message);
+        }
+        return activeSparkle;
+    };
+
+    // Initialize eagerly for unit-test injected bridges; packaged Electron calls initialize() inside app.whenReady().
+    if (sparkleBridge !== undefined) {
+        ensureSparkle();
+    }
+
+    const initialize = () => {
+        ensureSparkle();
+        return getStatus();
     };
 
     const getStatus = () => ({ ...state });
@@ -244,6 +333,29 @@ function createUpdateService({
     };
 
     const checkForUpdates = async ({ manual = false } = {}) => {
+        const sparkle = ensureSparkle();
+        if (sparkle) {
+            emit({
+                status: 'checking',
+                engine: 'sparkle',
+                feedUrl: effectiveSparkleFeedUrl,
+                error: null,
+                noReleaseYet: false,
+            });
+            try {
+                const triggered = sparkle.checkForUpdates(Boolean(manual));
+                if (!triggered && !manual) {
+                    return emit({ status: 'idle', error: null });
+                }
+                return getStatus();
+            } catch (err) {
+                return emit({
+                    status: manual ? 'error' : 'idle',
+                    error: manual ? (err?.message || 'Sparkle 更新检查启动失败') : null,
+                });
+            }
+        }
+
         if (state.status === 'downloading') return getStatus();
         if (activeCheckController) {
             try { activeCheckController.abort(); } catch { /* ignore */ }
@@ -368,6 +480,12 @@ function createUpdateService({
     };
 
     const downloadUpdate = async () => {
+        const sparkle = ensureSparkle();
+        if (sparkle) {
+            // Sparkle 2 drives interactive download, EdDSA verification, in-place install and relaunch natively.
+            sparkle.checkForUpdates(true);
+            return getStatus();
+        }
         if (state.status === 'downloading') return getStatus();
         if (!state.latestVersion || !state.asset?.downloadUrl) {
             return emit({
@@ -579,6 +697,7 @@ function createUpdateService({
     };
 
     return {
+        initialize,
         getStatus,
         cleanupStaleFiles,
         checkForUpdates,

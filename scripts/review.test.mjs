@@ -20,8 +20,22 @@ import { listImageFiles } from '../electron/file-types.js';
 // Load standalone renderer modules as ESM even on Node versions that assume .js is CommonJS.
 const load = name => import('data:text/javascript;base64,' +
     fs.readFileSync(new URL('../src/shared/results/' + name + '.js', import.meta.url)).toString('base64'));
-const { orderPhotos, indexDecisions, countDecisions, stackPhotos, reviewBucket, keepBucket } = await load('photo-results');
+const { orderPhotos, indexDecisions, countDecisions, stackPhotos, reviewBucket, keepBucket, buildXmpResults, matchesPickFilter, normalizePickRole, PICK_ROLES } = await load('photo-results');
 const { buildKeepBestBatchOverrides, buildBurstGroups } = await load('burst-groups');
+const { matchFaceAcrossGroup, buildManualPointBox } = await load('cross-frame-faces');
+const {
+    DELIVERABLE_STATUS,
+    createDeliverableItem,
+    linkPhotosToDeliverable,
+    evaluateDeliverables,
+    recordCopiedPhotosOnDeliverables,
+} = await load('deliverables');
+const {
+    buildRawJpgPairIndex,
+    collapseRawJpgPairs,
+    expandPairedFiles,
+    inspectPairConflict,
+} = await load('raw-jpg-pairs');
 
 function fixture(t) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cull-check-'));
@@ -1111,4 +1125,302 @@ test('multi-dimensional scoring separates sharp frontal portraits from back-of-h
 
     const aiOrMock = { fileName: 'A.JPG', verdict: 'keep', score: 95, engineResults: [{ id: 'gpt-4o', score: 95, verdict: 'pass' }] };
     assert.equal(upgradeLegacyLocalResult(aiOrMock), aiOrMock);
+});
+
+test('v1.6 cross-frame face matcher handles shift, crowded ambiguity, occlusion, and manual overrides conservatively', () => {
+    const f1 = {
+        imageSize: { width: 1000, height: 1000 },
+        faces: [
+            { index: 1, bbox_norm: { x: 0.20, y: 0.30, w: 0.10, h: 0.12 }, eye_state: 'closed', laplacian: 620 },
+            { index: 2, bbox_norm: { x: 0.55, y: 0.30, w: 0.10, h: 0.12 }, eye_state: 'open', laplacian: 700 },
+        ],
+    };
+    // Frame 2: slight global handheld shift (+0.03, +0.01); person #1 opens eyes
+    const f2 = {
+        imageSize: { width: 1000, height: 1000 },
+        faces: [
+            { index: 1, bbox_norm: { x: 0.23, y: 0.31, w: 0.10, h: 0.12 }, eye_state: 'open', laplacian: 780 },
+            { index: 2, bbox_norm: { x: 0.58, y: 0.31, w: 0.10, h: 0.12 }, eye_state: 'open', laplacian: 710 },
+        ],
+    };
+    // Frame 3: two faces crowd near #1 -> must flag ambiguous rather than force-match
+    const f3 = {
+        imageSize: { width: 1000, height: 1000 },
+        faces: [
+            { index: 1, bbox_norm: { x: 0.18, y: 0.30, w: 0.10, h: 0.12 }, eye_state: 'open', laplacian: 500 },
+            { index: 2, bbox_norm: { x: 0.22, y: 0.30, w: 0.10, h: 0.12 }, eye_state: 'closed', laplacian: 510 },
+            { index: 3, bbox_norm: { x: 0.55, y: 0.30, w: 0.10, h: 0.12 }, eye_state: 'open', laplacian: 690 },
+        ],
+    };
+    // Frame 4: person #1 is occluded / missing -> must report unmatched, not snap to person #2 far away
+    const f4 = {
+        imageSize: { width: 1000, height: 1000 },
+        faces: [
+            { index: 1, bbox_norm: { x: 0.56, y: 0.30, w: 0.10, h: 0.12 }, eye_state: 'open', laplacian: 680 },
+        ],
+    };
+
+    const resultsByFile = new Map([['1.jpg', f1], ['2.jpg', f2], ['3.jpg', f3], ['4.jpg', f4]]);
+    const matches = matchFaceAcrossGroup({
+        groupFiles: ['1.jpg', '2.jpg', '3.jpg', '4.jpg'],
+        anchorFile: '1.jpg',
+        anchorBox: f1.faces[0].bbox_norm,
+        anchorFaceKey: 'inspected-1-0',
+        resultsByFile,
+    });
+
+    assert.equal(matches[0].status, 'anchor');
+    assert.equal(matches[1].status, 'matched');
+    assert.equal(matches[1].face.eyeState, 'open');
+    assert.equal(matches[2].status, 'ambiguous');
+    assert.equal(matches[3].status, 'unmatched');
+    assert.equal(matches[3].face, null);
+
+    // Photographer manual override resolves ambiguous/occluded frames cleanly
+    const manualBox = buildManualPointBox(0.21, 0.36, f1.faces[0].bbox_norm);
+    const overridden = matchFaceAcrossGroup({
+        groupFiles: ['1.jpg', '2.jpg', '3.jpg', '4.jpg'],
+        anchorFile: '1.jpg',
+        anchorBox: f1.faces[0].bbox_norm,
+        anchorFaceKey: 'inspected-1-0',
+        resultsByFile,
+        manualOverrides: {
+            '3.jpg': { faceKey: 'inspected-2-1', box: f3.faces[1].bbox_norm },
+            '4.jpg': { box: manualBox },
+        },
+    });
+    assert.equal(overridden[2].status, 'manual');
+    assert.equal(overridden[2].face.fixedIndex, 2);
+    assert.equal(overridden[3].status, 'manual');
+    assert.equal(overridden[3].face, null);
+    assert.deepEqual(overridden[3].cropBox, manualBox);
+});
+
+test('v1.6 primary/backup pick roles filter independently and emit Lightroom keywords in XMP results', () => {
+    const photoMeta = {
+        'A.jpg': { rating: 5, pickRole: PICK_ROLES.PRIMARY },
+        'B.jpg': { rating: 4, pickRole: PICK_ROLES.BACKUP },
+        'C.jpg': { rating: 3 },
+    };
+    assert.equal(normalizePickRole(photoMeta['A.jpg']), 'primary');
+    assert.equal(normalizePickRole(photoMeta['B.jpg']), 'backup');
+    assert.equal(normalizePickRole(photoMeta['C.jpg']), null);
+
+    const files = ['A.jpg', 'B.jpg', 'C.jpg'];
+    assert.deepEqual(files.filter((f) => matchesPickFilter(photoMeta[f], 'primary')), ['A.jpg']);
+    assert.deepEqual(files.filter((f) => matchesPickFilter(photoMeta[f], 'backup')), ['B.jpg']);
+    assert.deepEqual(files.filter((f) => matchesPickFilter(photoMeta[f], 'picked')), ['A.jpg', 'B.jpg']);
+    assert.deepEqual(files.filter((f) => matchesPickFilter(photoMeta[f], 'all')), files);
+
+    const resultsByFile = new Map(files.map((f) => [f, { fileName: f, verdict: 'keep', score: 90, tags: [] }]));
+    const xmp = buildXmpResults(files, resultsByFile, {}, photoMeta);
+    assert.ok(xmp[0].tags.includes('快选片_主选'));
+    assert.ok(xmp[1].tags.includes('快选片_备选'));
+    assert.equal(xmp[2].tags.length, 0);
+});
+
+test('Sparkle 2 dual-track updater delegates macOS checks/installs to native bridge and falls back cleanly on init failure', async () => {
+    const { createUpdateService } = await import('../electron/services/update-service.js');
+    let listener = null;
+    const calls = [];
+    const mockBridge = {
+        init(feedUrl, onEvent) {
+            calls.push(['init', feedUrl]);
+            listener = onEvent;
+            return { ok: true };
+        },
+        checkForUpdates(manual) {
+            calls.push(['check', manual]);
+            return true;
+        },
+    };
+    const events = [];
+    const service = createUpdateService({
+        app: { isPackaged: true, getVersion: () => '1.5.0', getPath: () => os.tmpdir() },
+        platform: 'darwin',
+        arch: 'arm64',
+        sparkleBridge: mockBridge,
+        onStatusChange: (s) => events.push(s),
+    });
+
+    assert.equal(service.getStatus().engine, 'sparkle');
+    assert.match(service.getStatus().feedUrl, /appcast\.xml$/);
+
+    const checking = await service.checkForUpdates({ manual: true });
+    assert.equal(checking.status, 'checking');
+    assert.deepEqual(calls.at(-1), ['check', true]);
+
+    listener({ type: 'available', version: '1.6.0' });
+    assert.equal(service.getStatus().status, 'available');
+    assert.equal(service.getStatus().latestVersion, '1.6.0');
+
+    await service.downloadUpdate();
+    assert.deepEqual(calls.at(-1), ['check', true]);
+
+    listener({ type: 'up-to-date' });
+    assert.equal(service.getStatus().status, 'up-to-date');
+
+    // Declined Sparkle init gracefully falls back to GitHub Releases engine
+    const fallback = createUpdateService({
+        app: { isPackaged: true, getVersion: () => '1.5.0', getPath: () => os.tmpdir() },
+        platform: 'darwin',
+        arch: 'arm64',
+        sparkleBridge: { init: () => ({ ok: false, error: 'missing key' }) },
+    });
+    assert.equal(fallback.getStatus().engine, 'github-releases');
+});
+
+test('v1.6 deliverables checklist distinguishes all 5 gap states, scopes teaser promises, tracks copied files, and persists cleanly', (t) => {
+    const photos = ['p1.jpg', 'p2.jpg', 'p3.jpg', 'p4.jpg', 'p5.jpg'];
+    const resultsByFile = new Map([
+        ['p1.jpg', { fileName: 'p1.jpg', verdict: 'review' }],
+        ['p2.jpg', { fileName: 'p2.jpg', verdict: 'keep' }],
+        ['p3.jpg', { fileName: 'p3.jpg', verdict: 'keep' }],
+        ['p4.jpg', { fileName: 'p4.jpg', verdict: 'keep' }],
+        ['p5.jpg', { fileName: 'p5.jpg', verdict: 'reject' }],
+    ]);
+    const photoMeta = {
+        'p2.jpg': { pickRole: 'primary' },
+        'p3.jpg': { pickRole: 'backup' },
+        'p4.jpg': { pickRole: 'primary' },
+    };
+
+    const unlinked = createDeliverableItem({ title: '主桌敬酒', minCount: 2, teaserPromised: false });
+    const noKeep = linkPhotosToDeliverable(
+        createDeliverableItem({ title: '进场花絮', minCount: 1, teaserPromised: false }),
+        ['p1.jpg', 'p5.jpg']
+    );
+    const insufficient = linkPhotosToDeliverable(
+        createDeliverableItem({ title: '交换戒指', minCount: 2, requirePrimary: true, teaserPromised: true }),
+        ['p2.jpg']
+    );
+    const readyButOmitted = linkPhotosToDeliverable(
+        createDeliverableItem({ title: '双方父母合影', minCount: 2, requirePrimary: true, requireBackup: true, teaserPromised: true }),
+        ['p2.jpg', 'p3.jpg']
+    );
+    const fullyInBatch = linkPhotosToDeliverable(
+        createDeliverableItem({ title: '仪式主舞台', minCount: 1, requirePrimary: true, teaserPromised: true }),
+        ['p4.jpg']
+    );
+
+    const list = [unlinked, noKeep, insufficient, readyButOmitted, fullyInBatch];
+
+    // Full export batch omits p3.jpg -> readyButOmitted becomes NOT_IN_BATCH
+    const fullCheck = evaluateDeliverables(list, {
+        photos,
+        resultsByFile,
+        overrides: {},
+        photoMeta,
+        batchFiles: ['p2.jpg', 'p4.jpg'],
+        checkScope: 'all',
+    });
+    assert.equal(fullCheck.entries[0].status, DELIVERABLE_STATUS.UNLINKED);
+    assert.equal(fullCheck.entries[1].status, DELIVERABLE_STATUS.NO_KEEP);
+    assert.equal(fullCheck.entries[2].status, DELIVERABLE_STATUS.INSUFFICIENT);
+    assert.equal(fullCheck.entries[3].status, DELIVERABLE_STATUS.NOT_IN_BATCH);
+    assert.equal(fullCheck.entries[3].jumpFile, 'p3.jpg');
+    assert.equal(fullCheck.entries[4].status, DELIVERABLE_STATUS.READY);
+    assert.equal(fullCheck.counts.gaps, 4);
+
+    // Teaser export ONLY checks teaserPromised items (ignores unlinked '主桌敬酒' and noKeep '进场花絮')
+    const teaserCheck = evaluateDeliverables(list, {
+        photos,
+        resultsByFile,
+        overrides: {},
+        photoMeta,
+        batchFiles: ['p2.jpg', 'p3.jpg', 'p4.jpg'],
+        checkScope: 'teaser',
+    });
+    assert.equal(teaserCheck.counts.total, 3);
+    assert.equal(teaserCheck.counts.ready, 2);
+    assert.equal(teaserCheck.counts.gaps, 1);
+    assert.equal(teaserCheck.gaps[0].item.title, '交换戒指');
+
+    // Recording actually copied files updates copiedFiles separately from keptFiles
+    const afterCopy = recordCopiedPhotosOnDeliverables(list, ['p4.jpg']);
+    const afterCheck = evaluateDeliverables(afterCopy, { photos, resultsByFile, overrides: {}, photoMeta });
+    assert.deepEqual(afterCheck.entries[4].copiedFiles, ['p4.jpg']);
+    assert.equal(afterCheck.counts.copiedDone, 1);
+
+    // Project state store persists deliverables without leaking into lightweight summaries
+    const dir = fixture(t);
+    const store = createProjectStateStore({ app: { getPath: () => dir } });
+    const projectPath = path.join(dir, 'wedding');
+    fs.mkdirSync(projectPath);
+    store.saveProjectState(projectPath, { projectMeta: { name: '婚礼', photoCount: 5 }, deliverables: afterCopy });
+    assert.equal(store.listProjects()[0].deliverables, undefined);
+    assert.equal(store.getProjectState(projectPath).deliverables.length, 5);
+    // Older save omitting deliverables preserves prior items
+    store.saveProjectState(projectPath, { projectMeta: { name: '婚礼', photoCount: 5 } });
+    assert.equal(store.getProjectState(projectPath).deliverables.length, 5);
+});
+
+test('v1.6 RAW+JPG pairing collapses same-folder pairs to one card, isolates subfolders, flags conflicts, and keeps deliverables intact across format switches', () => {
+    const files = [
+        '01_接亲/IMG_0001.CR3',
+        '01_接亲/IMG_0001.JPG',
+        '02_仪式/IMG_0001.CR3', // different subfolder: must NOT pair with 01_接亲
+        '01_接亲/IMG_0002.JPG',
+        '01_接亲/IMG_0003.PNG',
+    ];
+
+    const pairIndex = buildRawJpgPairIndex(files, 'jpg');
+    assert.equal(pairIndex.pairedCount, 1);
+    assert.equal(pairIndex.pairByFile.has('02_仪式/IMG_0001.CR3'), false);
+
+    // One card per pair by default (JPG preferred)
+    const collapsed = collapseRawJpgPairs(files, pairIndex, { enabled: true, allowedTypes: ['raw', 'jpg', 'png'] });
+    assert.deepEqual(collapsed, [
+        '01_接亲/IMG_0001.JPG',
+        '02_仪式/IMG_0001.CR3',
+        '01_接亲/IMG_0002.JPG',
+        '01_接亲/IMG_0003.PNG',
+    ]);
+
+    // Switching format filter to RAW-only cleanly selects the RAW side of the pair
+    const rawOnly = collapseRawJpgPairs(files, pairIndex, { enabled: true, allowedTypes: ['raw'] });
+    assert.deepEqual(rawOnly, ['01_接亲/IMG_0001.CR3', '02_仪式/IMG_0001.CR3']);
+
+    // Synchronized actions expand to both sides of the pair
+    assert.deepEqual(
+        expandPairedFiles('01_接亲/IMG_0001.JPG', pairIndex, true).sort(),
+        ['01_接亲/IMG_0001.CR3', '01_接亲/IMG_0001.JPG']
+    );
+    assert.deepEqual(expandPairedFiles('01_接亲/IMG_0001.JPG', pairIndex, false), ['01_接亲/IMG_0001.JPG']);
+
+    // Existing verdict conflict between RAW and JPG is surfaced for manual resolution
+    const resultsByFile = new Map([
+        ['01_接亲/IMG_0001.CR3', { fileName: '01_接亲/IMG_0001.CR3', verdict: 'reject' }],
+        ['01_接亲/IMG_0001.JPG', { fileName: '01_接亲/IMG_0001.JPG', verdict: 'keep' }],
+    ]);
+    const pairInfo = pairIndex.pairByFile.get('01_接亲/IMG_0001.JPG');
+    const conflict = inspectPairConflict(pairInfo, resultsByFile, {});
+    assert.equal(conflict.hasConflict, true);
+    assert.match(conflict.summary, /JPG 保留/);
+    assert.match(conflict.summary, /RAW 淘汰/);
+
+    // Once unified via override, conflict clears
+    const resolved = inspectPairConflict(pairInfo, resultsByFile, {
+        '01_接亲/IMG_0001.CR3': { verdict: 'keep', source: 'manual', locked: true },
+        '01_接亲/IMG_0001.JPG': { verdict: 'keep', source: 'manual', locked: true },
+    });
+    assert.equal(resolved.hasConflict, false);
+
+    // Deliverable linked to JPG remains counted ONCE and stays valid even if batch exports the RAW sibling
+    const item = linkPhotosToDeliverable(
+        createDeliverableItem({ title: '双方父母合影', minCount: 1, teaserPromised: true }),
+        ['01_接亲/IMG_0001.JPG', '01_接亲/IMG_0001.CR3']
+    );
+    const check = evaluateDeliverables([item], {
+        photos: files,
+        resultsByFile,
+        overrides: { '01_接亲/IMG_0001.CR3': 'keep', '01_接亲/IMG_0001.JPG': 'keep' },
+        photoMeta: {},
+        batchFiles: ['01_接亲/IMG_0001.CR3'],
+        checkScope: 'all',
+        pairByFile: pairIndex.pairByFile,
+    });
+    assert.equal(check.entries[0].linkedFiles.length, 1);
+    assert.equal(check.entries[0].keptFiles.length, 1);
+    assert.equal(check.entries[0].status, DELIVERABLE_STATUS.READY);
 });

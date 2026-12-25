@@ -15,6 +15,16 @@ for (const file of ['dist/index.html', 'electron/main.js', 'electron/preload.js'
     assert.ok(asar.extractFile(archive, path.normalize(file)).length, file);
 }
 assert.equal(JSON.parse(asar.extractFile(archive, 'package.json')).version, require('../package.json').version);
+if (!windows) {
+    const appContents = path.resolve(resourcesPath, '..');
+    const sparkleFw = path.join(appContents, 'Frameworks', 'Sparkle.framework', 'Versions', 'B', 'Sparkle');
+    const sparkleBridge = path.join(resourcesPath, 'native', 'sparkle-bridge.node');
+    const plist = fs.readFileSync(path.join(appContents, 'Info.plist'), 'utf8');
+    assert.ok(fs.existsSync(sparkleFw), `Missing embedded Sparkle.framework at ${sparkleFw}`);
+    assert.ok(fs.existsSync(sparkleBridge), `Missing native sparkle-bridge.node at ${sparkleBridge}`);
+    assert.match(plist, /<key>SUFeedURL<\/key>/, 'Info.plist missing SUFeedURL');
+    assert.match(plist, /<key>SUPublicEDKey<\/key>/, 'Info.plist missing SUPublicEDKey');
+}
 const analyzer = resolveAnalyzerCommand(options);
 assert.ok(analyzer.available);
 const exif = resolveExiftoolPath(options);

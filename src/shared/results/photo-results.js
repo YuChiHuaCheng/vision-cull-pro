@@ -6,6 +6,25 @@ export const VERDICTS = {
     UNKNOWN: 'unknown',
 };
 
+export const PICK_ROLES = Object.freeze({
+    PRIMARY: 'primary',
+    BACKUP: 'backup',
+});
+
+export function normalizePickRole(meta) {
+    const role = typeof meta === 'string' ? meta : meta?.pickRole;
+    return role === PICK_ROLES.PRIMARY || role === PICK_ROLES.BACKUP ? role : null;
+}
+
+export function matchesPickFilter(meta, pickFilter = 'all') {
+    if (!pickFilter || pickFilter === 'all') return true;
+    const role = normalizePickRole(meta);
+    if (pickFilter === 'primary') return role === PICK_ROLES.PRIMARY;
+    if (pickFilter === 'backup') return role === PICK_ROLES.BACKUP;
+    if (pickFilter === 'picked') return role === PICK_ROLES.PRIMARY || role === PICK_ROLES.BACKUP;
+    return true;
+}
+
 const scanVerdicts = new Set([VERDICTS.KEEP, VERDICTS.REVIEW, VERDICTS.REJECT, VERDICTS.FAILED]);
 
 function scanVerdict(result) {
@@ -334,15 +353,24 @@ export function buildXmpResults(files, resultsByFile, overrides = {}, photoMeta 
         const result = resultsByFile.get(fileName) || { fileName };
         const verdict = resolveVerdict(fileName, resultsByFile, overrides);
         const rating = photoMeta[fileName]?.rating;
+        const pickRole = normalizePickRole(photoMeta[fileName]);
+        const baseTags = Array.isArray(result.tags) ? result.tags : [];
+        const pickTag = pickRole === PICK_ROLES.PRIMARY
+            ? '快选片_主选'
+            : pickRole === PICK_ROLES.BACKUP
+                ? '快选片_备选'
+                : null;
+        const tags = pickTag && !baseTags.includes(pickTag) ? [...baseTags, pickTag] : baseTags;
         return {
             ...result,
             ...(Number.isInteger(rating) && rating >= 0 && rating <= 5 && { rating }),
+            ...(pickRole && { pickRole }),
             ...('needs_review' in result && { needs_review: verdict === VERDICTS.REVIEW }),
             fileName,
             verdict,
             needsReview: verdict === VERDICTS.REVIEW,
             keep: verdict === VERDICTS.KEEP,
-            tags: Array.isArray(result.tags) ? result.tags : [],
+            tags,
             faces: Array.isArray(result.faces) ? result.faces : [],
         };
     });

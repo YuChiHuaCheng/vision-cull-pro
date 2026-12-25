@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { AlertTriangle, FolderOpen, Loader2, RefreshCw, ScanFace, Search, Square } from 'lucide-react';
+import { AlertTriangle, FolderOpen, Layers, Loader2, RefreshCw, ScanFace, Search, Square } from 'lucide-react';
 import { getFaceNormBox } from '../../shared/results/photo-results';
 import { DUR_VIEW, EASE_ENTER, playFlip, prefersReducedMotion } from '../../shared/motion/motion';
 
@@ -100,6 +100,9 @@ export default function FaceInspectorPanel({
     onCancelDeepInspect,
     isScanning,
     faceScreenRects = null,
+    canCrossFrame = false,
+    groupSize = 0,
+    onOpenCrossFrameFace,
 }) {
     const { entries, unlocatableCount } = useMemo(
         () => buildOrderedFaceEntries(faceSummary, imageSize, activeTab),
@@ -184,11 +187,27 @@ export default function FaceInspectorPanel({
         <section ref={sectionRef} className="panel-section">
             <div className="flex items-center justify-between gap-2">
                 <h2 className="panel-label">眼部检视</h2>
-                {entries.length > 0 && (
-                    <span className="font-mono text-[10px] text-app-text-tertiary">
-                        <kbd className="kbd-cap">F</kbd> 轮切
-                    </span>
-                )}
+                <div className="flex items-center gap-1.5">
+                    {canCrossFrame && entries.length > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                const target = entries.find((item) => item.key === selectedKey) || entries[0];
+                                if (target) onOpenCrossFrameFace?.(target);
+                            }}
+                            title={`在当前 ${groupSize} 张连拍中横向对比该人物的局部表情`}
+                            className="inline-flex h-5 items-center gap-1 rounded-[4px] border border-app-border bg-input px-1.5 font-mono text-[9.5px] font-medium text-app-text-secondary transition-colors hover:border-app-border-strong hover:text-app-text"
+                        >
+                            <Layers className="h-2.5 w-2.5" />
+                            跨帧找人
+                        </button>
+                    )}
+                    {entries.length > 0 && (
+                        <span className="font-mono text-[10px] text-app-text-tertiary">
+                            <kbd className="kbd-cap">F</kbd> 轮切
+                        </span>
+                    )}
+                </div>
             </div>
 
             {isFailed ? (
@@ -504,6 +523,27 @@ export default function FaceInspectorPanel({
                                                     <span>FM {Number.isFinite(entry.face.laplacian) ? Math.round(entry.face.laplacian) : '—'}</span>
                                                     {entry.soft && <span className="text-[9px] text-danger">失焦</span>}
                                                 </>
+                                            )}
+                                            {canCrossFrame && entry.box && (
+                                                <span
+                                                    role="button"
+                                                    tabIndex={0}
+                                                    title={`跨 ${groupSize} 帧对比 #${String(entry.fixedIndex).padStart(2, '0')} 人`}
+                                                    onClick={(event) => {
+                                                        event.stopPropagation();
+                                                        onOpenCrossFrameFace?.(entry);
+                                                    }}
+                                                    onKeyDown={(event) => {
+                                                        if (event.key === 'Enter' || event.key === ' ') {
+                                                            event.preventDefault();
+                                                            event.stopPropagation();
+                                                            onOpenCrossFrameFace?.(entry);
+                                                        }
+                                                    }}
+                                                    className="ml-1 rounded-[3px] border border-white/15 bg-white/[0.06] px-1 py-[1px] text-[9px] text-app-text-secondary transition-colors hover:border-white/35 hover:text-app-text"
+                                                >
+                                                    跨帧
+                                                </span>
                                             )}
                                         </div>
                                     </button>

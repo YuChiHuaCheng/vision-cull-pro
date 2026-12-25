@@ -88,7 +88,7 @@ function createProjectStateStore({ app, fsModule = fs, pathModule = path, onProj
     function summary(project) {
         const { projectPath, projectMeta, updatedAt, importedAt } = project;
         if (projectMeta) return withDirectoryStatus({ projectPath, projectMeta, updatedAt, importedAt });
-        const { scanResults, photoFiles, processedPhotos, overrides, photoMeta, burstReviews, ...legacy } = project;
+        const { scanResults, photoFiles, processedPhotos, overrides, photoMeta, burstReviews, deliverables, ...legacy } = project;
         return withDirectoryStatus(legacy);
     }
 
@@ -154,9 +154,11 @@ function createProjectStateStore({ app, fsModule = fs, pathModule = path, onProj
             const state = { recentProjectPath: '', projects: { ...previous.projects } };
             state.recentProjectPath = projectPath;
             const priorReviews = previous.projects[projectPath]?.burstReviews;
+            const priorDeliverables = previous.projects[projectPath]?.deliverables;
             state.projects[projectPath] = {
                 ...projectState,
                 ...(projectState.burstReviews == null && priorReviews && { burstReviews: priorReviews }),
+                ...(projectState.deliverables == null && priorDeliverables && { deliverables: priorDeliverables }),
                 projectPath,
                 updatedAt: new Date().toISOString(),
             };

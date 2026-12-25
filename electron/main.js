@@ -200,6 +200,7 @@ app.whenReady().then(() => {
     registerLocalProtocol();
     cacheService.cleanupOrphanedCaches();
     updateService.cleanupStaleFiles();
+    updateService.initialize?.();
     exiftoolDaemon.start();
     registerIpc();
     createWindow();

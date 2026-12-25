@@ -124,14 +124,36 @@ const Thumbnail = React.memo(function Thumbnail({ item, active, selected, onSele
                                         <Crown size={11} />
                                     </span>
                                 ) : null}
+                                {item.pairBadge && (
+                                    <span
+                                        className={`inline-flex h-[18px] items-center rounded-[3px] border px-1 font-mono text-[8.5px] font-semibold leading-none ${
+                                            item.pairConflict
+                                                ? 'border-warning/70 bg-[#1B150B]/92 text-warning'
+                                                : 'border-white/20 bg-black/75 text-white/85'
+                                        }`}
+                                        title={item.pairConflict ? `RAW+JPG 判定冲突：${item.pairConflict}` : '同目录 RAW+JPG 已合并单卡'}
+                                    >
+                                        {item.pairConflict ? '冲突' : item.pairBadge}
+                                    </span>
+                                )}
                                 {isLocked && (
                                     <span className="flex h-[18px] w-[18px] items-center justify-center rounded-[3px] bg-black/75 text-app-text-secondary">
                                         <LockKeyhole size={10} />
                                     </span>
                                 )}
                             </div>
-                            {/* Top-right flag & rating */}
+                            {/* Top-right pick role, flag & rating */}
                             <div className="absolute right-1.5 top-1.5 flex items-center gap-1">
+                                {item.pickRole === 'primary' && (
+                                    <span className="rounded-[3px] bg-[#EFECE6] px-1.5 py-0.5 font-mono text-[9px] font-semibold leading-none text-[#111113] shadow-sm">
+                                        主选
+                                    </span>
+                                )}
+                                {item.pickRole === 'backup' && (
+                                    <span className="rounded-[3px] border border-white/35 bg-black/80 px-1.5 py-0.5 font-mono text-[9px] font-medium leading-none text-[#EFECE6]">
+                                        备选
+                                    </span>
+                                )}
                                 {item.flagged && (
                                     <span className="flex h-[18px] w-[18px] items-center justify-center rounded-[3px] bg-black/75 text-accent">
                                         <Flag size={10} fill="currentColor" />
@@ -189,6 +211,28 @@ const Thumbnail = React.memo(function Thumbnail({ item, active, selected, onSele
                         />
                         {selected && !active && (
                             <span className="pointer-events-none absolute inset-0 bg-accent/18" />
+                        )}
+                        {item.pickRole === 'primary' && (
+                            <span className="absolute bottom-1.5 left-1/2 z-10 -translate-x-1/2 rounded-[3px] bg-[#EFECE6] px-1 py-0.5 font-mono text-[8.5px] font-semibold leading-none text-[#111113]">
+                                主选
+                            </span>
+                        )}
+                        {item.pickRole === 'backup' && (
+                            <span className="absolute bottom-1.5 left-1/2 z-10 -translate-x-1/2 rounded-[3px] border border-white/35 bg-black/80 px-1 py-0.5 font-mono text-[8.5px] font-medium leading-none text-[#EFECE6]">
+                                备选
+                            </span>
+                        )}
+                        {item.pairBadge && !showReviewBadge && (
+                            <span
+                                className={`absolute bottom-1.5 right-4 z-10 rounded-[2px] px-1 py-[1px] font-mono text-[8px] font-semibold leading-none ${
+                                    item.pairConflict
+                                        ? 'bg-warning/90 text-[#0F0F11]'
+                                        : 'bg-black/75 text-white/85'
+                                }`}
+                                title={item.pairConflict ? `RAW+JPG 判定冲突：${item.pairConflict}` : 'RAW+JPG 合卡'}
+                            >
+                                {item.pairConflict ? '冲突' : 'R+J'}
+                            </span>
                         )}
                         {item.flagged && (
                             <Flag size={14} fill="currentColor" className="absolute left-1/2 top-1 -translate-x-1/2 rounded-[3px] bg-black/75 p-0.5 text-accent" />

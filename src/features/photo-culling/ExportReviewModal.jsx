@@ -111,6 +111,7 @@ export default function ExportReviewModal({
     initialResult = null,
     onChangeOutputDir,
     onJumpToPhoto,
+    onOpenDeliverables,
     onBatchComplete,
     onClose,
 }) {
@@ -572,15 +573,26 @@ export default function ExportReviewModal({
                                         <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                                         <span className="truncate">{risk.label}</span>
                                     </span>
-                                    {risk.sampleFileName && onJumpToPhoto && (
-                                        <button
-                                            type="button"
-                                            className="shrink-0 font-medium text-accent hover:underline"
-                                            onClick={() => onJumpToPhoto(risk.sampleFileName)}
-                                        >
-                                            查看照片
-                                        </button>
-                                    )}
+                                    <div className="flex shrink-0 items-center gap-2">
+                                        {risk.sampleFileName && onJumpToPhoto && (
+                                            <button
+                                                type="button"
+                                                className="font-medium text-accent hover:underline"
+                                                onClick={() => onJumpToPhoto(risk.sampleFileName)}
+                                            >
+                                                {risk.actionLabel || '查看照片'}
+                                            </button>
+                                        )}
+                                        {risk.openDeliverables && onOpenDeliverables && (
+                                            <button
+                                                type="button"
+                                                className="font-medium text-accent hover:underline"
+                                                onClick={() => onOpenDeliverables()}
+                                            >
+                                                打开清单
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
                             ))}
                         </div>

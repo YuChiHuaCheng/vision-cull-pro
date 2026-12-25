@@ -1,6 +1,6 @@
 {
   "name": "vision-cull-pro",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Offline event photo culling with focus, eye state and exposure checks",
   "main": "electron/main.js",
   "scripts": {
@@ -13,7 +13,9 @@
     "smoke": "node scripts/smoke.mjs",
     "eval:local": "node scripts/local-engine-eval.mjs",
     "build": "vite build",
-    "pack:mac": "npm run build && electron-builder --mac --arm64 --publish never",
+    "build:sparkle": "node scripts/build-sparkle-mac.cjs",
+    "release:appcast": "node scripts/build-sparkle-appcast.cjs",
+    "pack:mac": "npm run build:sparkle && npm run build && electron-builder --mac --arm64 --publish never",
     "pack:win": "npm run build && electron-builder --win --x64 --publish never"
   },
   "dependencies": {
@@ -51,10 +53,20 @@
         "dmg"
       ],
       "artifactName": "LumiCull-${version}-macOS-${arch}.${ext}",
+      "extendInfo": {
+        "SUFeedURL": "https://github.com/YuChiHuaCheng/vision-cull-pro/releases/latest/download/appcast.xml",
+        "SUPublicEDKey": "vHjeelU2bB0wSXELxSdqW6PKLCfhgYegYT1GqWZGfME=",
+        "SUEnableAutomaticChecks": true,
+        "SUScheduledCheckInterval": 86400
+      },
       "extraResources": [
         {
           "from": "node_modules/exiftool-vendored.pl/bin",
           "to": "bin/exiftool"
+        },
+        {
+          "from": "build/native/sparkle-bridge.node",
+          "to": "native/sparkle-bridge.node"
         }
       ]
     },

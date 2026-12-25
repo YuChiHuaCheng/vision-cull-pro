@@ -196,6 +196,16 @@ function PhotoHeader({
                         </span>
                     )}
 
+                    {photo.pickRole === 'primary' && (
+                        <span className="shrink-0 rounded-[3px] bg-[#EFECE6] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-[#111113]">
+                            主选
+                        </span>
+                    )}
+                    {photo.pickRole === 'backup' && (
+                        <span className="shrink-0 rounded-[3px] border border-app-border-strong bg-input px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-app-text">
+                            备选
+                        </span>
+                    )}
                     {reviewMode ? (
                         <span
                             className={`shrink-0 rounded-[3px] px-1.5 py-0.5 text-[10.5px] font-medium ${

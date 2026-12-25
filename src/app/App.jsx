@@ -16,6 +16,7 @@ import { photoUrl } from '../shared/bridge/photo-url';
 import { Bridge } from '../shared/bridge/electron-bridge';
 import { buildStats, mergeScanResultsBatch, normalizeScanResult, resolveVerdict, resultMapFromScanResults, VERDICTS } from '../shared/results/photo-results';
 import { buildFolderIndex } from '../shared/results/folder-tree';
+import { normalizeDeliverablesList } from '../shared/results/deliverables';
 
 const STORAGE_KEYS = {
     preferences: 'visioncull-preferences',
@@ -173,6 +174,7 @@ export default function App() {
     const [overrides, setOverrides] = useState({});
     const [photoMeta, setPhotoMeta] = useState({});
     const [burstReviews, setBurstReviews] = useState({});
+    const [deliverables, setDeliverables] = useState([]);
     const [pageToast, setPageToast] = useState(null); // { id, page, text, tone }
     const showPageToast = (text, { page, tone = 'info' } = {}) => {
         if (!text) { setPageToast(null); return; }
@@ -369,6 +371,7 @@ export default function App() {
         setScanProgress(0);
         setPhotoMeta({});
         setBurstReviews({});
+        setDeliverables([]);
         hasUnsavedBurstDraftsRef.current = 0;
         setPreviewPaths({});
         setListing((prev) => prev?.path === currentProjectPath ? prev : null);
@@ -407,6 +410,7 @@ export default function App() {
             // A user can already be reviewing the directory while the saved project loads.
             setOverrides((prev) => ({ ...edits.overrides, ...prev }));
             setBurstReviews((prev) => ({ ...(savedProject.burstReviews || {}), ...prev }));
+            setDeliverables(normalizeDeliverablesList(savedProject.deliverables));
             setPhotoMeta((prev) => {
                 const merged = { ...edits.photoMeta };
                 for (const [file, meta] of Object.entries(prev)) merged[file] = { ...merged[file], ...meta };
@@ -495,7 +499,7 @@ export default function App() {
             clearTimeout(pendingSave.current?.timer);
             pendingSave.current = null;
             const snapshot = [currentProjectPath, currentProject.name, currentProject.lastOpenedAt, isScanning,
-                preferences, filterConfig, photoFiles, listedFiles, processedPhotos, scanResults, overrides, photoMeta, burstReviews];
+                preferences, filterConfig, photoFiles, listedFiles, processedPhotos, scanResults, overrides, photoMeta, burstReviews, deliverables];
             if (snapshot.every((item, i) => item === lastSnapshot.current?.[i])) return;
             const resultsByFile = resultMapFromScanResults(scanResults);
             const visiblePhotos = listedFiles || (photoFiles.length ? photoFiles : processedPhotos);
@@ -525,7 +529,7 @@ export default function App() {
                 },
             };
 
-            const state = { projectMeta, preferences, filterConfig, photoFiles: visiblePhotos, processedPhotos, scanResults, overrides, photoMeta, burstReviews };
+            const state = { projectMeta, preferences, filterConfig, photoFiles: visiblePhotos, processedPhotos, scanResults, overrides, photoMeta, burstReviews, deliverables };
             lastSnapshot.current = snapshot;
             projectMeta.updatedAt = new Date().toISOString();
             try {
@@ -540,7 +544,7 @@ export default function App() {
         const timer = setTimeout(save, 300);
         pendingSave.current = { timer, save };
         return () => clearTimeout(timer);
-    }, [projectStateHydrated, loadedProjectPath, currentProjectPath, currentProject, isScanning, preferences, filterConfig, photoFiles, listedFiles, processedPhotos, scanResults, overrides, photoMeta, burstReviews]);
+    }, [projectStateHydrated, loadedProjectPath, currentProjectPath, currentProject, isScanning, preferences, filterConfig, photoFiles, listedFiles, processedPhotos, scanResults, overrides, photoMeta, burstReviews, deliverables]);
 
     const metadataPath = activePage === 'culling' && currentProjectPath && selectedPhoto
         ? `${currentProjectPath}/${selectedPhoto}` : '';
@@ -1390,6 +1394,8 @@ ${error.message}`);
                             applyOverridesBatch={applyOverridesBatch}
                             burstReviews={burstReviews}
                             applyBurstReviewsBatch={applyBurstReviewsBatch}
+                            deliverables={deliverables}
+                            setDeliverables={setDeliverables}
                             onDraftCountChange={(count) => { hasUnsavedBurstDraftsRef.current = count; }}
                             onStartScan={handleStartScan}
                             onInspectRemainingFaces={handleInspectRemainingFaces}

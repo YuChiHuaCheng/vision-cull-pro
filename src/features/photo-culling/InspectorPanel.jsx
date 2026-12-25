@@ -105,6 +105,7 @@ export default function InspectorPanel({
     undoCount,
     inCompareMode = false,
     onChooseVerdict,
+    onSetPickRole,
     onClearOverride,
     onRatePhoto,
     onToggleFlag,
@@ -112,7 +113,12 @@ export default function InspectorPanel({
     onSelectMember,
     onCompareGroup,
     onKeepBestGroup,
+    onOpenCrossFrameFace,
     onOpenShortcuts,
+    activePair = null,
+    activePairConflict = null,
+    onSwitchPairMember,
+    onResolvePairConflict,
 }) {
     const [detailsOpen, setDetailsOpen] = useState(false);
 
@@ -135,10 +141,11 @@ export default function InspectorPanel({
 
     const hasFaceRisk = Boolean(faceRiskSummaryText);
     const hasBurstRisk = Boolean(activeGroup && activeGroupEval?.needsReview);
-    const attentionCount = (hasFaceRisk ? 1 : 0) + (hasBurstRisk ? 1 : 0);
+    const hasPairConflict = Boolean(activePair && activePairConflict?.hasConflict);
+    const attentionCount = (hasFaceRisk ? 1 : 0) + (hasBurstRisk ? 1 : 0) + (hasPairConflict ? 1 : 0);
 
     const fileMetaParts = activePhoto
-        ? [inferPhotoType(activePhoto), selectedResult?.fileSize || photoMetadata?.fileSize].filter(Boolean)
+        ? [activePair ? 'RAW+JPG' : inferPhotoType(activePhoto), selectedResult?.fileSize || photoMetadata?.fileSize].filter(Boolean)
         : [];
 
     return (
@@ -164,6 +171,33 @@ export default function InspectorPanel({
                         {opticalHudItems.length > 0 && (
                             <span>{opticalHudItems.join(' ')}</span>
                         )}
+                    </div>
+                )}
+                {activePair && activePair.files?.length > 1 && onSwitchPairMember && (
+                    <div className="mt-1.5 flex items-center justify-between gap-2">
+                        <span className="text-[10px] text-app-text-tertiary">合卡预览格式</span>
+                        <div className="flex items-center gap-1 rounded-[4px] border border-app-border bg-input p-0.5 font-mono text-[9.5px]">
+                            {activePair.files.map((memberFile) => {
+                                const ext = memberFile.split('.').pop()?.toUpperCase() || '';
+                                const isCurrent = memberFile === activePhoto;
+                                return (
+                                    <button
+                                        key={memberFile}
+                                        type="button"
+                                        aria-pressed={isCurrent}
+                                        onClick={() => onSwitchPairMember(activePair.id, memberFile)}
+                                        className={`rounded-[3px] px-1.5 py-0.5 transition-colors ${
+                                            isCurrent
+                                                ? 'bg-card-soft font-semibold text-app-text'
+                                                : 'text-app-text-tertiary hover:text-app-text'
+                                        }`}
+                                        title={`切换查看 ${memberFile}`}
+                                    >
+                                        {ext}
+                                    </button>
+                                );
+                            })}
+                        </div>
                     </div>
                 )}
             </div>
@@ -251,6 +285,42 @@ export default function InspectorPanel({
                 </button>
             </div>
 
+            {/* Primary / Backup pick tier strip (v1.6) */}
+            {onSetPickRole && (
+                <div className="mt-1.5 grid grid-cols-2 gap-1.5" role="group" aria-label="主选与备选">
+                    <button
+                        type="button"
+                        disabled={!activePhoto}
+                        aria-pressed={activeMeta.pickRole === 'primary'}
+                        onClick={() => activePhoto && onSetPickRole(activePhoto, activeMeta.pickRole === 'primary' ? null : 'primary')}
+                        title="设为本场主选交付图（若尚未保留会自动保留并锁定）"
+                        className={`flex h-7 items-center justify-center gap-1 rounded-[5px] border font-mono text-[11px] font-medium transition-colors disabled:opacity-40 ${
+                            activeMeta.pickRole === 'primary'
+                                ? 'border-[#EFECE6] bg-[#EFECE6] text-[#111113]'
+                                : 'border-app-border bg-input text-app-text-secondary hover:border-app-border-strong hover:text-app-text'
+                        }`}
+                    >
+                        <Crown className="h-3 w-3" />
+                        主选
+                    </button>
+                    <button
+                        type="button"
+                        disabled={!activePhoto}
+                        aria-pressed={activeMeta.pickRole === 'backup'}
+                        onClick={() => activePhoto && onSetPickRole(activePhoto, activeMeta.pickRole === 'backup' ? null : 'backup')}
+                        title="设为备选图（与主选独立区分，可单独导出）"
+                        className={`flex h-7 items-center justify-center gap-1 rounded-[5px] border font-mono text-[11px] font-medium transition-colors disabled:opacity-40 ${
+                            activeMeta.pickRole === 'backup'
+                                ? 'border-app-text bg-card-soft text-app-text'
+                                : 'border-app-border bg-input text-app-text-secondary hover:border-app-border-strong hover:text-app-text'
+                        }`}
+                    >
+                        <Sparkles className="h-3 w-3" />
+                        备选
+                    </button>
+                </div>
+            )}
+
             {/* Star rating + Flag + Undo strip */}
             <div className="mt-2 flex items-center justify-between gap-1 rounded-[5px] border border-app-border bg-input px-2 py-1">
                 <div role="group" aria-label="星级评分" className="flex items-center gap-0.5">
@@ -313,6 +383,39 @@ export default function InspectorPanel({
                         <span>需要注意 ({attentionCount})</span>
                     </div>
                     <div className="space-y-1">
+                        {hasPairConflict && (
+                            <div className="rounded-[4px] border border-warning/35 bg-warning/[0.06] px-2 py-1.5 text-[11px] text-warning">
+                                <div className="flex items-center gap-1.5 font-medium">
+                                    <AlertTriangle className="h-3 w-3 shrink-0" />
+                                    <span className="truncate">RAW+JPG 判定不一致：{activePairConflict.summary}</span>
+                                </div>
+                                {onResolvePairConflict && (
+                                    <div className="mt-1.5 flex items-center gap-1">
+                                        <button
+                                            type="button"
+                                            onClick={() => onResolvePairConflict(activePair, VERDICTS.KEEP)}
+                                            className="rounded-[3px] border border-success/40 bg-success/10 px-1.5 py-0.5 text-[10px] font-medium text-success hover:bg-success/20"
+                                        >
+                                            统一保留
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => onResolvePairConflict(activePair, VERDICTS.REVIEW)}
+                                            className="rounded-[3px] border border-warning/45 bg-warning/10 px-1.5 py-0.5 text-[10px] font-medium text-warning hover:bg-warning/20"
+                                        >
+                                            统一待定
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => onResolvePairConflict(activePair, VERDICTS.REJECT)}
+                                            className="rounded-[3px] border border-danger/45 bg-danger/10 px-1.5 py-0.5 text-[10px] font-medium text-danger hover:bg-danger/20"
+                                        >
+                                            统一淘汰
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
                         {hasFaceRisk && (
                             <button
                                 type="button"
@@ -461,6 +564,9 @@ export default function InspectorPanel({
                     onCancelDeepInspect={onCancelDeepInspect}
                     isScanning={isScanning}
                     faceScreenRects={faceScreenRects}
+                    canCrossFrame={Boolean(activeGroup && activeGroup.size >= 2 && onOpenCrossFrameFace)}
+                    groupSize={activeGroup?.size || 0}
+                    onOpenCrossFrameFace={onOpenCrossFrameFace}
                 />
             )}
 
