@@ -1,6 +1,7 @@
 // Run with Electron after building. Only copies in this temporary profile are modified.
 const { app, dialog } = require('electron');
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -110,9 +111,14 @@ async function run(window) {
         if (hasExpand) await clickAria('展开侧边栏');
     };
     const readState = () => {
+        const hash = createHash('sha1').update(String(source)).digest('hex').slice(0, 24);
+        const splitPath = path.join(root, 'project-data', `${hash}.json`);
+        if (fs.existsSync(splitPath)) {
+            return JSON.parse(fs.readFileSync(splitPath, 'utf8'));
+        }
         const statePath = path.join(root, 'project-state.json');
         if (!fs.existsSync(statePath)) return null;
-        return JSON.parse(fs.readFileSync(statePath)).projects?.[source] || null;
+        return JSON.parse(fs.readFileSync(statePath, 'utf8')).projects?.[source] || null;
     };
     await until(async () => (await body()).includes('新建空白项目'), 'runtime');
     await shot('00-empty');
@@ -219,6 +225,30 @@ async function run(window) {
     assert.equal(await js('!!document.querySelector("[aria-label=\\"连拍擂台\\"]")'), false, 'single view must not auto-mount burst arena');
     assert.equal(await js('!!document.querySelector("[aria-label=\\"当前连拍组\\"]")'), false, 'no duplicate floating burst micro-strip above filmstrip');
     await shot('03-review');
+    // v1.7: verify Smart Organize Drawer (Multi-camera, People, Scenes & Protected Quota) + Deliverables Drawer
+    await clickAria('更多操作');
+    await click('多机位与智能整理');
+    await until(async () => (await body()).includes('多机位时间线') && (await body()).includes('场景与配额'), 'smart organize drawer');
+    await shot('12-smart-organize');
+    await click('人物与主角');
+    await until(async () => (await body()).includes('位人物'), 'smart organize people tab');
+    await shot('12b-smart-people');
+    await click('场景与配额');
+    await until(async () => (await body()).includes('按范围微调保留张数'), 'smart organize scenes tab');
+    await shot('13-smart-scenes');
+    await key('Escape');
+    await wait(260);
+    await clickAria('更多操作');
+    await click('必交环节清单');
+    await until(async () => (await body()).includes('必交环节清单'), 'deliverables drawer');
+    const hasWeddingPreset = await js(`[...document.querySelectorAll('button')].some(b => b.innerText.includes('婚礼跟拍模板'))`);
+    if (hasWeddingPreset) {
+        await click('+ 婚礼跟拍模板');
+        await wait(220);
+    }
+    await shot('14-deliverables');
+    await key('Escape');
+    await wait(260);
     await key('ArrowRight');
     await wait(150);
     assert.equal(Object.keys(readState().overrides).length, 0, 'ArrowRight in single view must not write verdicts');
@@ -309,6 +339,7 @@ async function run(window) {
     await click('项目');
     await shot('01-library');
     await click('设置');
+    await until(async () => (await body()).includes('导出诊断报告'), 'preferences diagnostics button');
     await shot('06-settings');
     await js(`(() => {
         const select = document.querySelector('option[value=light]').parentElement;

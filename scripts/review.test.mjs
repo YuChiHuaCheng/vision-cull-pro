@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 import { createAnalyticsService } from '../electron/services/analytics-service.js';
+import { createDiagnosticsService, sanitizeText } from '../electron/services/diagnostics-service.js';
 import { createExportService } from '../electron/services/export-service.js';
 import { createPhotoMetadataService } from '../electron/services/photo-metadata-service.js';
 import { createProcessService } from '../electron/services/process-service.js';
@@ -268,7 +269,8 @@ test('project metadata updates are atomic, scoped to name/type, and retain the l
     const broken = createProjectStateStore({ app, fsModule: { ...fs, renameSync() { throw new Error('rename failed'); } } });
     assert.throws(() => broken.updateProjectMeta('/a', { name: 'lost' }), /rename failed/);
     assert.deepEqual(broken.getProjectState('/a'), saved);
-    assert.deepEqual(fs.readdirSync(root), ['project-state.json']);
+    assert.deepEqual(fs.readdirSync(root).sort(), ['project-data', 'project-state.json']);
+    assert.equal(fs.readdirSync(path.join(root, 'project-data')).some((f) => f.includes('.tmp')), false);
 });
 
 test('paired export is bidirectional, deduplicated, and writes an escaped UTF-8 BOM manifest', async t => {
@@ -1681,4 +1683,136 @@ test('v1.7 protected target-count adjustment enforces manual locks, primary pick
     // Older save omitting v1.7 fields preserves them
     store.saveProjectState(projectPath, { projectMeta: { name: '双机位婚礼', photoCount: 6 } });
     assert.deepEqual(store.getProjectState(projectPath).cameraOffsets, { 'SONY ILCE-7M4': 120 });
+});
+
+test('beta readiness: split project storage migrates legacy single-file state seamlessly and cleans deleted files', t => {
+    const dir = fixture(t);
+    const app = { getPath: () => dir };
+    const legacyPath = path.join(dir, 'project-state.json');
+    const projA = path.join(dir, 'proj-a');
+    const projB = path.join(dir, 'proj-b');
+    fs.mkdirSync(projA);
+    fs.mkdirSync(projB);
+
+    // Write a legacy monolithic v1 project-state.json with inline heavy scanResults
+    fs.writeFileSync(legacyPath, JSON.stringify({
+        recentProjectPath: projA,
+        projects: {
+            [projA]: {
+                projectPath: projA,
+                projectMeta: { name: '旧婚礼', photoCount: 2 },
+                photoFiles: ['a.jpg', 'b.jpg'],
+                scanResults: [{ fileName: 'a.jpg', verdict: 'keep', score: 90 }],
+                overrides: { 'a.jpg': 'keep' },
+            },
+        },
+    }));
+
+    const store = createProjectStateStore({ app });
+    // Legacy state is immediately readable before any write
+    assert.equal(store.getProjectState(projA).scanResults.length, 1);
+    assert.equal(store.getAppState().storageInfo.storageMode, 'split-v2');
+
+    // Saving a second project triggers split migration: index shrinks to summaries only
+    store.saveProjectState(projB, {
+        projectMeta: { name: '新活动', photoCount: 1 },
+        photoFiles: ['c.jpg'],
+        scanResults: [{ fileName: 'c.jpg', verdict: 'keep', score: 88 }],
+    });
+    const rawIndex = JSON.parse(fs.readFileSync(legacyPath, 'utf8'));
+    assert.equal(rawIndex.schemaVersion, 2);
+    assert.equal('scanResults' in rawIndex.projects[projA], false);
+    assert.equal('scanResults' in rawIndex.projects[projB], false);
+    // Both full project payloads remain intact in split files
+    assert.equal(store.getProjectState(projA).overrides['a.jpg'], 'keep');
+    assert.equal(store.getProjectState(projB).scanResults[0].fileName, 'c.jpg');
+    assert.equal(fs.readdirSync(path.join(dir, 'project-data')).length, 2);
+
+    // Deleting a project removes its split data file
+    store.deleteProjectState(projA);
+    assert.equal(store.getProjectState(projA), null);
+    assert.equal(fs.readdirSync(path.join(dir, 'project-data')).length, 1);
+});
+
+test('beta readiness: persistent disk thumbnail cache survives restarts and clears cleanly', async t => {
+    const dir = fixture(t);
+    const cacheDir = path.join(dir, 'thumb-cache');
+    let generated = 0;
+    const fakeNative = {
+        async createThumbnailFromPath() {
+            generated += 1;
+            return { isEmpty: () => false, toJPEG: () => Buffer.from(`thumb-${generated}-payload`) };
+        },
+    };
+
+    const first = createThumbnailService(fakeNative, { diskCacheDir: cacheDir, diskBudget: 1024 * 1024 });
+    const bytes1 = await first.get('/photos/a.jpg', { size: 100, mtimeMs: 1000 });
+    assert.equal(generated, 1);
+    await wait(30); // allow async write-through to finish
+    assert.equal(first.getDiskStats().files, 1);
+
+    // Fresh service instance hits disk cache without calling nativeImage again
+    const second = createThumbnailService(fakeNative, { diskCacheDir: cacheDir, diskBudget: 1024 * 1024 });
+    const bytes2 = await second.get('/photos/a.jpg', { size: 100, mtimeMs: 1000 });
+    assert.equal(generated, 1);
+    assert.deepEqual(bytes2, bytes1);
+
+    const cleared = second.clearDiskCache();
+    assert.equal(cleared.deletedFiles, 1);
+    assert.equal(second.getDiskStats().files, 0);
+});
+
+test('beta readiness: diagnostics report sanitizes user home paths, photo filenames, and tokens', t => {
+    const dir = fixture(t);
+    assert.equal(
+        sanitizeText('Failed /Users/alice/Photos/Bride_001.CR3 with Bearer secret123', '/Users/alice'),
+        'Failed ~/Photos/<photo> with Bearer <redacted>'
+    );
+
+    const diag = createDiagnosticsService({
+        app: { getVersion: () => '1.7.0', isPackaged: true },
+        runtimeService: {
+            getStatus: () => ({
+                analyzer: { available: true, mode: 'packaged', reason: null },
+                exiftool: { available: true, ready: true, error: null },
+                raw: { preview: true, metadata: true, sidecarXmp: true, mode: 'full' },
+            }),
+        },
+        updateService: { getStatus: () => ({ engine: 'sparkle', status: 'idle', currentVersion: '1.7.0' }) },
+        projectStateStore: { getStorageInfo: () => ({ storageMode: 'split-v2', projectCount: 3 }) },
+        thumbnailService: { getDiskStats: () => ({ enabled: true, files: 12, bytes: 1024 * 1024, budget: 500 * 1024 * 1024 }) },
+    });
+    diag.recordLog('warn', ['Exiftool error on /Users/dylan/Wedding/IMG_8899.ARW']);
+    const outPath = path.join(dir, 'diag.json');
+    const res = diag.writeReport(outPath);
+    assert.equal(res.success, true);
+    const saved = JSON.parse(fs.readFileSync(outPath, 'utf8'));
+    assert.equal(saved.app.version, '1.7.0');
+    assert.equal(saved.storage.storageMode, 'split-v2');
+    assert.match(saved.recentLogs[0].message, /<redacted>.*<photo>/);
+    assert.doesNotMatch(JSON.stringify(saved), /IMG_8899\.ARW/);
+});
+
+test('beta readiness: SFace 128-dim clustering uses calibrated threshold and isolates incompatible dimensions', () => {
+    const sfaceVec = (seed) => {
+        const arr = Array.from({ length: 128 }, (_, i) => Math.sin((i + 1) * seed));
+        const norm = Math.hypot(...arr);
+        return arr.map((v) => v / norm);
+    };
+    const v1 = sfaceVec(1.0);
+    // Construct v2 with cosine similarity ~0.55 to v1 (above SFace 0.40 threshold, below lab48 0.80)
+    const orth = sfaceVec(3.7);
+    const mixed = v1.map((x, i) => x * 0.55 + orth[i] * 0.835);
+    const mNorm = Math.hypot(...mixed);
+    const v2 = mixed.map((x) => x / mNorm);
+    const vOther = sfaceVec(9.3);
+
+    const results = new Map([
+        ['a.jpg', { fileName: 'a.jpg', verdict: 'keep', faces: [{ index: 1, face_confidence: 0.9, area_ratio: 0.05, descriptor: v1, descriptor_model: 'sface' }] }],
+        ['b.jpg', { fileName: 'b.jpg', verdict: 'keep', faces: [{ index: 1, face_confidence: 0.9, area_ratio: 0.05, descriptor: v2, descriptor_model: 'sface' }] }],
+        ['c.jpg', { fileName: 'c.jpg', verdict: 'keep', faces: [{ index: 1, face_confidence: 0.9, area_ratio: 0.05, descriptor: vOther, descriptor_model: 'sface' }] }],
+    ]);
+    const clustered = clusterProjectFaces(['a.jpg', 'b.jpg', 'c.jpg'], results);
+    assert.equal(clustered.clusters.length, 2);
+    assert.equal(clustered.clusters[0].photoCount, 2);
 });

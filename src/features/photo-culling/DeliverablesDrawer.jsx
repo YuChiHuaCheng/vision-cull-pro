@@ -123,29 +123,15 @@ export default function DeliverablesDrawer({
         <RightDrawer
             open={open}
             onClose={onClose}
+            title="必交环节清单"
+            subtitle={counts.total > 0
+                ? `已就绪 ${counts.ready}/${counts.total} · 缺项 ${counts.gaps} · 已复制达标 ${counts.copiedDone}`
+                : '记录必交节点，导出前自动查漏'}
             ariaLabel="必交环节清单与查漏"
-            panelClassName="flex h-full w-full max-w-[430px] flex-col border-l border-app-border-strong bg-card shadow-2xl"
+            width={430}
         >
-            {/* Header */}
-            <div className="flex items-center justify-between gap-2 border-b border-app-border bg-panel px-4 py-3">
-                <div className="flex items-center gap-2">
-                    <ClipboardCheck className="h-4 w-4 text-app-text" />
-                    <div>
-                        <div className="text-xs font-semibold text-app-text">必交环节清单</div>
-                        <div className="font-mono text-[10px] text-app-text-tertiary tabular-nums">
-                            {counts.total > 0
-                                ? `已就绪 ${counts.ready}/${counts.total} · 缺项 ${counts.gaps} · 已复制达标 ${counts.copiedDone}`
-                                : '记录必交节点，导出前自动查漏'}
-                        </div>
-                    </div>
-                </div>
-                <button type="button" aria-label="关闭必交清单" onClick={onClose} className="icon-button h-7 w-7">
-                    <X className="h-3.5 w-3.5" />
-                </button>
-            </div>
-
             {/* Body */}
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+            <div className="space-y-3">
                 {/* New item creator */}
                 <form onSubmit={handleCreate} className="space-y-2 rounded-[6px] border border-app-border bg-input/70 p-3">
                     <div className="flex items-center gap-1.5">

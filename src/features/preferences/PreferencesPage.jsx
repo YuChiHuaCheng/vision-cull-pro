@@ -234,10 +234,28 @@ export default function PreferencesPage({
 
     const handleCleanupCache = async () => {
         const result = await Bridge.cleanupCache();
-        pushToast(
-            result?.success ? `已清理 ${result.cleaned || 0} 个临时缓存` : '缓存清理失败',
-            result?.success ? 'info' : 'danger'
-        );
+        if (!result?.success) {
+            pushToast('缓存清理失败', 'danger');
+            return;
+        }
+        const thumbMsg = result.thumbDeletedFiles > 0
+            ? `，释放缩略图缓存 ${formatBytes(result.thumbFreedBytes || 0)}`
+            : '';
+        pushToast(`已清理 ${result.cleaned || 0} 个临时缓存${thumbMsg}`, 'info');
+    };
+
+    const handleExportDiagnostics = async () => {
+        try {
+            const res = await Bridge.exportDiagnostics();
+            if (res?.canceled) return;
+            if (res?.success) {
+                pushToast('已导出脱敏诊断报告并在文件夹中定位（不含照片与文件名）', 'info');
+            } else {
+                pushToast(`导出诊断报告失败：${res?.error || '请稍后重试'}`, 'danger');
+            }
+        } catch (error) {
+            pushToast(`导出诊断报告失败：${error.message}`, 'danger');
+        }
     };
 
     const handleOpenPath = async (target, label) => {
@@ -250,7 +268,7 @@ export default function PreferencesPage({
 
     const effectiveUpdate = updateState || {
         status: 'idle',
-        currentVersion: '1.5.0',
+        currentVersion: '1.7.0',
         latestVersion: null,
         platform: detectedOS === 'win' ? 'win32' : 'darwin',
         arch: '',
@@ -736,17 +754,31 @@ export default function PreferencesPage({
                                 </div>
                             )}
 
-                            {/* Quiet maintenance row */}
+                            {/* Quiet maintenance & beta diagnostics row */}
                             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-app-border pt-3.5 text-[11px] text-app-text-tertiary">
-                                <span>已保存 {storageInfo?.projectCount ?? 0} 个本地项目 · RAW 预览临时文件在退出时自动清理</span>
+                                <span>
+                                    已保存 {storageInfo?.projectCount ?? 0} 个本地项目（独立分库）
+                                    {runtimeStatus?.thumbCache?.enabled && (
+                                        <> · 缩略图缓存 {formatBytes(runtimeStatus.thumbCache.bytes || 0)} ({runtimeStatus.thumbCache.files || 0} 张)</>
+                                    )}
+                                </span>
                                 <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                        type="button"
+                                        className="toolbar-chip toolbar-chip-bordered h-7"
+                                        title="导出不含照片、文件名和个人路径的脱敏环境与日志报告，方便公测反馈排障"
+                                        onClick={handleExportDiagnostics}
+                                    >
+                                        <Download className="h-3 w-3" />
+                                        导出诊断报告
+                                    </button>
                                     <button type="button" className="toolbar-chip toolbar-chip-bordered h-7" onClick={() => handleOpenPath('userData', '应用数据目录')}>
                                         <FolderOpen className="h-3 w-3" />
                                         数据目录
                                     </button>
                                     <button type="button" className="toolbar-chip toolbar-chip-bordered h-7" onClick={handleCleanupCache}>
                                         <Trash2 className="h-3 w-3" />
-                                        清理临时缓存
+                                        清理缓存
                                     </button>
                                 </div>
                             </div>
@@ -759,7 +791,7 @@ export default function PreferencesPage({
                                     <ArrowUpCircle className="h-4 w-4 text-accent" strokeWidth={1.6} />
                                     <span className="text-xs font-semibold text-app-text">应用更新</span>
                                     <span className="rounded-[4px] border border-app-border-strong bg-card-soft px-1.5 py-0.5 font-mono text-[10.5px] text-app-text-secondary">
-                                        v{effectiveUpdate.currentVersion || '1.5.0'}
+                                        v{effectiveUpdate.currentVersion || '1.7.0'}
                                     </span>
                                     {updateStatus === 'available' && effectiveUpdate.latestVersion && (
                                         <span className="status-pill status-pill-info font-mono text-[10px]">

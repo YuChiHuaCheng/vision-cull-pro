@@ -22,3 +22,6 @@ Thumbs.db
 
 # Local evaluation output includes machine-specific paths and sample names.
 /reports/local-engine-latest.json
+
+# Downloaded automatically during build/CI (37 MB OpenCV Zoo SFace ONNX model)
+python/models/face_recognition_sface_2021dec.onnx

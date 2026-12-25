@@ -13,7 +13,12 @@ export const Bridge = {
 
     cleanupCache: async () => {
         if (window.electronAPI) return await window.electronAPI.cleanupCache();
-        return { success: true, cleaned: 0 };
+        return { success: true, cleaned: 0, thumbDeletedFiles: 0, thumbFreedBytes: 0 };
+    },
+
+    exportDiagnostics: async () => {
+        if (window.electronAPI?.exportDiagnostics) return await window.electronAPI.exportDiagnostics();
+        return { success: false, error: '浏览器预览模式不支持导出诊断报告' };
     },
 
     openRuntimePath: async (target) => {

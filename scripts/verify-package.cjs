@@ -44,6 +44,7 @@ try {
     const result = JSON.parse(lines.at(-1));
     assert.equal(result.req_id, 1);
     assert.equal(result.model_status.onnx_ready, true, result.reason);
+    assert.equal(result.model_status.face_recognizer, 'sface', 'Bundled engine must load SFace ONNX model');
     assert.equal(result.image_size.width, 640);
     assert.equal(result.verdict, 'review', 'A featureless preview must not be rejected');
     assert.equal(result.focus.verdict, 'review');

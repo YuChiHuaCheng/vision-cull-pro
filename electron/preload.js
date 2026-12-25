@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('electronAPI', {
     getRuntimeStatus: () => ipcRenderer.invoke('runtime:status'),
     cleanupCache: () => ipcRenderer.invoke('runtime:cleanupCache'),
+    exportDiagnostics: () => ipcRenderer.invoke('runtime:exportDiagnostics'),
     openRuntimePath: (target) => ipcRenderer.invoke('runtime:openPath', target),
     openFilePath: (pathToOpen) => ipcRenderer.invoke('runtime:openFilePath', pathToOpen),
     getAppState: () => ipcRenderer.invoke('state:getApp'),

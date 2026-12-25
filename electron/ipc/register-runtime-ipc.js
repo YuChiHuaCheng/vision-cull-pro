@@ -2,11 +2,33 @@ const { BrowserWindow, dialog, ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
-function registerRuntimeIpc({ runtimeService, onAuthorizeDirectory }) {
+function registerRuntimeIpc({ app, runtimeService, diagnosticsService, shellModule, onAuthorizeDirectory }) {
     ipcMain.handle('runtime:status', async () => runtimeService.getStatus());
     ipcMain.handle('runtime:cleanupCache', async () => runtimeService.cleanupCache());
     ipcMain.handle('runtime:openPath', async (event, target) => runtimeService.openPath(target));
     ipcMain.handle('runtime:openFilePath', async (event, pathToOpen) => runtimeService.openFilePath(pathToOpen));
+    ipcMain.handle('runtime:exportDiagnostics', async (event) => {
+        if (!diagnosticsService) return { success: false, error: '诊断服务不可用' };
+        const window = BrowserWindow.fromWebContents(event.sender);
+        const version = app?.getVersion?.() || '1.7.0';
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        const defaultName = `LumiCull-diagnostics-v${version}-${stamp}.json`;
+        const defaultDir = app?.getPath?.('downloads') || app?.getPath?.('desktop') || '';
+        const { canceled, filePath } = await dialog.showSaveDialog(window, {
+            title: '导出公测脱敏诊断报告',
+            defaultPath: defaultDir ? path.join(defaultDir, defaultName) : defaultName,
+            filters: [{ name: 'JSON 诊断报告', extensions: ['json'] }],
+            buttonLabel: '保存报告',
+        });
+        if (canceled || !filePath) return { success: false, canceled: true };
+        try {
+            const res = diagnosticsService.writeReport(filePath);
+            if (res.success) shellModule?.showItemInFolder?.(filePath);
+            return { success: res.success, path: res.path, error: res.error || null };
+        } catch (error) {
+            return { success: false, error: error.message };
+        }
+    });
 
     ipcMain.handle('dialog:resolveDroppedPath', async (event, rawPath) => {
         if (typeof rawPath !== 'string' || !path.isAbsolute(rawPath)) {

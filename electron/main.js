@@ -8,6 +8,7 @@ const { ExiftoolDaemon } = require('./exiftool-daemon');
 const { createProjectStateStore } = require('./project-state');
 const { createAnalyticsService } = require('./services/analytics-service');
 const { createCacheService } = require('./services/cache-service');
+const { createDiagnosticsService } = require('./services/diagnostics-service');
 const { createExportQueue } = require('./services/export-worker');
 const { createPhotoMetadataService } = require('./services/photo-metadata-service');
 const { createProcessService } = require('./services/process-service');
@@ -33,7 +34,18 @@ const projectStateStore = createProjectStateStore({
     app,
     onProjectsChanged: () => { projectDirs = undefined; },
 });
-const runtimeService = createRuntimeService({ app, exiftoolDaemon, appDir: __dirname, cacheService, shellModule: shell });
+const thumbnailService = createThumbnailService(nativeImage, {
+    diskCacheDir: path.join(app.getPath('userData'), 'thumb-cache'),
+    diskBudget: 500 * 1024 * 1024,
+});
+const runtimeService = createRuntimeService({
+    app,
+    exiftoolDaemon,
+    appDir: __dirname,
+    cacheService,
+    thumbnailService,
+    shellModule: shell,
+});
 const photoMetadataService = createPhotoMetadataService({ exiftoolDaemon });
 const scanService = createScanService();
 const processService = createProcessService({
@@ -56,6 +68,14 @@ const updateService = createUpdateService({
         }
     },
 });
+const diagnosticsService = createDiagnosticsService({
+    app,
+    runtimeService,
+    updateService,
+    projectStateStore,
+    thumbnailService,
+});
+diagnosticsService.installConsoleTap();
 
 function resolveAppIconPath(macDock = false) {
     const fileName = macDock ? 'mac-dock-icon.png' : 'app-icon.png';
@@ -79,9 +99,8 @@ function createWindow() {
         titleBarStyle: 'hiddenInset',
         ...(isMac ? {
             trafficLightPosition: { x: 15, y: 15 },
-            vibrancy: 'under-window',
-            visualEffectState: 'active',
-            backgroundColor: '#00000000',
+            // Solid calibrated darkroom background avoids unnecessary macOS WindowServer vibrancy blur overhead.
+            backgroundColor: '#111113',
         } : {
             backgroundColor: '#0D0E11',
         }),
@@ -137,7 +156,6 @@ function isAuthorized(target) {
 }
 
 function registerLocalProtocol() {
-    const thumbnails = createThumbnailService(nativeImage);
     protocol.handle('local', async (request) => {
         const forbidden = () => new Response(null, { status: 403 });
         try {
@@ -169,7 +187,7 @@ function registerLocalProtocol() {
                 }
             }
             if (request.url.endsWith('?thumb') && process.platform === 'darwin' && stat.size > 256 * 1024) {
-                const bytes = await thumbnails.get(target, stat, request.signal);
+                const bytes = await thumbnailService.get(target, stat, request.signal);
                 if (bytes) return new Response(bytes, { headers: { 'Content-Type': 'image/jpeg' } });
                 if (request.signal.aborted) return new Response(null, { status: 410 });
             }
@@ -181,7 +199,7 @@ function registerLocalProtocol() {
 }
 
 function registerIpc() {
-    registerRuntimeIpc({ runtimeService, onAuthorizeDirectory: authorizeDirectory });
+    registerRuntimeIpc({ app, runtimeService, diagnosticsService, shellModule: shell, onAuthorizeDirectory: authorizeDirectory });
     registerProjectIpc({ projectStateStore });
     registerPhotoIpc({ photoMetadataService, scanService });
     registerProcessIpc({ processService });

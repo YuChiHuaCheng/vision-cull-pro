@@ -27,6 +27,19 @@ export default function RightDrawer({
         if (open) setMounted(true);
     }, [open]);
 
+    useEffect(() => {
+        if (!open || !onClose) return;
+        const onKeyDown = (event) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                onClose();
+            }
+        };
+        window.addEventListener('keydown', onKeyDown, true);
+        return () => window.removeEventListener('keydown', onKeyDown, true);
+    }, [open, onClose]);
+
     useLayoutEffect(() => {
         if (!mounted) return;
         const panel = panelRef.current;

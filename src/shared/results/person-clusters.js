@@ -10,6 +10,7 @@
 
 const DEFAULT_CLUSTER_OPTIONS = Object.freeze({
     similarityThreshold: 0.80,
+    sfaceSimilarityThreshold: 0.40, // OpenCV SFace official same-person cosine threshold is >= 0.363
     minFaceConfidence: 0.55,
     minAreaRatio: 0.001,
     minProtagonistPhotos: 3,
@@ -123,11 +124,15 @@ export function clusterProjectFaces(files = [], resultsByFile = null, overrides 
             const eyeBonus = face.eye_state === 'open' ? 200 : face.eye_state === 'closed' ? -150 : 0;
             const repQuality = (area * 5000) + Math.min(300, sharpness) + eyeBonus + conf * 100;
 
+            const descriptorModel = face.descriptor_model === 'sface' || face.descriptor.length === 128
+                ? 'sface'
+                : 'lab48';
             samples.push({
                 key,
                 fileName,
                 faceIndex: fixedIndex,
                 descriptor: face.descriptor,
+                descriptorModel,
                 box: face.bbox_norm || null,
                 eyeState: face.eye_state || 'uncertain',
                 areaRatio: area,
@@ -142,13 +147,17 @@ export function clusterProjectFaces(files = [], resultsByFile = null, overrides 
 
     const rawClusters = [];
     for (const sample of samples) {
+        const threshold = sample.descriptorModel === 'sface'
+            ? cfg.sfaceSimilarityThreshold
+            : cfg.similarityThreshold;
         let bestCluster = null;
         let bestSim = -1;
         for (const cluster of rawClusters) {
-            // Hard must-not-link: two faces in the SAME photo are different people.
+            // Never mix incompatible embedding spaces or merge two faces from the SAME photo.
+            if (cluster.descriptorModel !== sample.descriptorModel || cluster.centroid.length !== sample.descriptor.length) continue;
             if (cluster.photoSet.has(sample.fileName)) continue;
             const sim = cosineSimilarity(cluster.centroid, sample.descriptor);
-            if (sim >= cfg.similarityThreshold && sim > bestSim) {
+            if (sim >= threshold && sim > bestSim) {
                 bestSim = sim;
                 bestCluster = cluster;
             }
@@ -160,6 +169,7 @@ export function clusterProjectFaces(files = [], resultsByFile = null, overrides 
         } else {
             rawClusters.push({
                 seedKey: sample.key,
+                descriptorModel: sample.descriptorModel,
                 centroid: sample.descriptor.slice(),
                 members: [sample],
                 photoSet: new Set([sample.fileName]),

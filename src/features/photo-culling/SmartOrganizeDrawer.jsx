@@ -705,8 +705,8 @@ export default function SmartOrganizeDrawer({
                             <div className="space-y-2">
                                 {personIndex.clusters.map((cluster) => {
                                     const repSrc = getPhotoSrc?.(cluster.representative.fileName, resultsByFile?.get?.(cluster.representative.fileName));
-                                    const cropStyle = cluster.representative.box
-                                        ? computeFaceCropStyle(cluster.representative.box, 'tight')
+                                    const cropStyle = repSrc && cluster.representative.box
+                                        ? computeFaceCropStyle(repSrc, cluster.representative.box, 1.55)
                                         : null;
                                     const isFiltered = personFilter === cluster.id;
                                     const isEditing = editingPersonId === cluster.id;
@@ -729,14 +729,19 @@ export default function SmartOrganizeDrawer({
                                                     title="点击定位代表照片"
                                                     className="relative h-12 w-12 shrink-0 overflow-hidden rounded-[4px] border border-app-border bg-stage"
                                                 >
-                                                    {repSrc && (
+                                                    {cropStyle ? (
+                                                        <div
+                                                            aria-label={cluster.name}
+                                                            className="h-full w-full"
+                                                            style={cropStyle}
+                                                        />
+                                                    ) : repSrc ? (
                                                         <img
                                                             src={repSrc}
                                                             alt={cluster.name}
                                                             className="h-full w-full object-cover"
-                                                            style={cropStyle || undefined}
                                                         />
-                                                    )}
+                                                    ) : null}
                                                     {cluster.isProtagonist && (
                                                         <span className="absolute bottom-0.5 right-0.5 rounded-[2px] bg-accent/90 p-0.5 text-page">
                                                             <Crown className="h-2.5 w-2.5" />

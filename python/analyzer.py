@@ -21,6 +21,7 @@ except Exception:
 MODEL_DIR = os.path.join(os.path.dirname(__file__), 'models')
 YUNET_MODEL = os.path.join(MODEL_DIR, 'face_detection_yunet_2023mar.onnx')
 OCEC_MODEL = os.path.join(MODEL_DIR, 'ocec_l.onnx')
+SFACE_MODEL = os.path.join(MODEL_DIR, 'face_recognition_sface_2021dec.onnx')
 
 LEFT_EYE = [362, 385, 387, 263, 373, 380]
 RIGHT_EYE = [33, 160, 158, 133, 153, 144]
@@ -82,12 +83,14 @@ def encode_face_crop(img, bounds):
 
 
 def build_model_status(onnx_pipeline):
+    has_sface = isinstance(onnx_pipeline, OnnxVisionPipeline) and onnx_pipeline.face_recognizer is not None
     return {
         'onnx_ready': onnx_pipeline.ready,
         'reason': onnx_pipeline.reason,
         'face_detector': 'yunet' if onnx_pipeline.ready else 'haar',
         'eye_model': 'ocec_l' if onnx_pipeline.ready else 'unavailable',
         'landmark_model': getattr(onnx_pipeline, 'landmark_model', 'mediapipe_face_mesh'),
+        'face_recognizer': 'sface' if has_sface else 'lab48',
     }
 
 
@@ -362,6 +365,7 @@ class OnnxVisionPipeline:
         self.ready = False
         self.reason = ''
         self.face_detector = None
+        self.face_recognizer = None
         self.eye_session = None
         self.eye_input_name = None
         self.eye_input_shape = (24, 40)
@@ -391,9 +395,36 @@ class OnnxVisionPipeline:
             shape = eye_input.shape
             if len(shape) == 4:
                 self.eye_input_shape = (int(shape[2]), int(shape[3]))
+            if os.path.exists(SFACE_MODEL) and hasattr(cv2, 'FaceRecognizerSF'):
+                try:
+                    self.face_recognizer = cv2.FaceRecognizerSF.create(SFACE_MODEL, '')
+                except Exception as sface_error:
+                    print(f"MODEL_WARNING SFace 初始化失败，回退至基础面部特征: {sface_error}", file=sys.stderr, flush=True)
+                    self.face_recognizer = None
             self.ready = True
         except Exception as error:
             self.reason = f'ONNX 模型初始化失败: {error}'
+
+    def extract_face_descriptor(self, img, detection):
+        bounds = detection['bounds']
+        if self.face_recognizer is not None and isinstance(img, np.ndarray) and img.ndim == 3 and img.size:
+            try:
+                raw_face = detection.get('raw_face')
+                if raw_face is not None:
+                    aligned = self.face_recognizer.alignCrop(img, raw_face)
+                else:
+                    x1, y1, x2, y2 = map(int, bounds)
+                    roi = img[y1:y2, x1:x2]
+                    aligned = cv2.resize(roi, (112, 112), interpolation=cv2.INTER_AREA) if roi.size else None
+                if aligned is not None and aligned.size:
+                    feat = np.asarray(self.face_recognizer.feature(aligned), dtype=np.float32).ravel()
+                    norm = float(np.linalg.norm(feat))
+                    if feat.size == 128 and norm > 1e-6:
+                        feat /= norm
+                        return [round(float(x), 4) for x in feat.tolist()], 'sface'
+            except Exception:
+                pass
+        return compute_face_descriptor(img, bounds, detection.get('landmarks_5')), 'lab48'
 
     def detect_faces(self, img):
         if not self.ready:
@@ -420,6 +451,7 @@ class OnnxVisionPipeline:
                 'confidence': confidence,
                 'detector': 'yunet',
                 'landmarks_5': landmarks_5,
+                'raw_face': np.asarray(face, dtype=np.float32),
             })
 
         detections.sort(key=lambda item: (item['confidence'], bounds_area(item['bounds'])), reverse=True)
@@ -538,7 +570,11 @@ def build_face_result(img, gray, detection, face_mesh, blur_threshold, onnx_pipe
     eye = analyze_eye_state(img, bounds, face_mesh, onnx_pipeline)
     fm = face_blur_score(gray, bounds)
     needs_review = eye['eye_state'] in ('closed', 'uncertain')
-    descriptor = compute_face_descriptor(img, bounds, detection.get('landmarks_5'))
+    if isinstance(onnx_pipeline, OnnxVisionPipeline) and onnx_pipeline.face_recognizer is not None:
+        descriptor, descriptor_model = onnx_pipeline.extract_face_descriptor(img, detection)
+    else:
+        descriptor = compute_face_descriptor(img, bounds, detection.get('landmarks_5'))
+        descriptor_model = 'lab48'
 
     return {
         'bbox': [x1, y1, x2, y2],
@@ -563,6 +599,7 @@ def build_face_result(img, gray, detection, face_mesh, blur_threshold, onnx_pipe
         'needs_review': needs_review,
         'eye_results': eye['eye_results'],
         'descriptor': descriptor,
+        'descriptor_model': descriptor_model,
         **{f"{item['eye']}_open_prob": item.get('open_prob') for item in eye['eye_results']},
     }
 

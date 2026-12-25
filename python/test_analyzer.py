@@ -6,9 +6,9 @@ from unittest.mock import Mock, patch
 import cv2
 import numpy as np
 
-from analyzer import (assess_exposure, apply_exposure_review, assess_photo, combine_eye_evidence,
-                      compute_face_descriptor, compute_histogram, compute_scene_signature,
-                      process_image, usable_face)
+from analyzer import (OnnxVisionPipeline, assess_exposure, apply_exposure_review, assess_photo,
+                      combine_eye_evidence, compute_face_descriptor, compute_histogram,
+                      compute_scene_signature, process_image, usable_face)
 
 
 def face(focus, state='open', area=0.1):
@@ -348,3 +348,15 @@ class CullingTests(unittest.TestCase):
         res = self.analyze_boxes([dict(bounds=(20, 20, 84, 84), confidence=0.9)], width=512)
         self.assertEqual(len(res['scene_signature']), 24)
         self.assertEqual(len(res['faces'][0]['descriptor']), 48)
+        self.assertEqual(res['faces'][0]['descriptor_model'], 'lab48')
+
+    def test_sface_onnx_model_extracts_128d_unit_embeddings(self):
+        pipeline = OnnxVisionPipeline()
+        self.assertTrue(pipeline.ready, pipeline.reason)
+        self.assertIsNotNone(pipeline.face_recognizer)
+        img = np.full((160, 160, 3), (125, 155, 205), dtype=np.uint8)
+        img[20:140, 30:130] = (140, 165, 215)
+        vec, model_name = pipeline.extract_face_descriptor(img, {'bounds': (30, 20, 130, 140)})
+        self.assertEqual(model_name, 'sface')
+        self.assertEqual(len(vec), 128)
+        self.assertAlmostEqual(float(np.linalg.norm(vec)), 1.0, places=2)

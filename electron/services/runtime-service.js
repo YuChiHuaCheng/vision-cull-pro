@@ -1,6 +1,6 @@
 const { resolveAnalyzerCommand } = require('../analyzer-runtime');
 
-function createRuntimeService({ app, exiftoolDaemon, appDir, cacheService, shellModule }) {
+function createRuntimeService({ app, exiftoolDaemon, appDir, cacheService, thumbnailService, shellModule }) {
     function buildRawCapabilities(exiftoolStatus) {
         const ready = Boolean(exiftoolStatus?.available && exiftoolStatus?.ready);
         return {
@@ -25,12 +25,19 @@ function createRuntimeService({ app, exiftoolDaemon, appDir, cacheService, shell
                 exiftool,
                 raw: buildRawCapabilities(exiftool),
                 cache: cacheService?.getCacheInfo?.() || null,
+                thumbCache: thumbnailService?.getDiskStats?.() || null,
             };
         },
 
         cleanupCache() {
             const orphaned = cacheService?.cleanupOrphanedCaches?.() || 0;
-            return { success: true, cleaned: orphaned };
+            const thumbs = thumbnailService?.clearDiskCache?.() || { deletedFiles: 0, freedBytes: 0 };
+            return {
+                success: true,
+                cleaned: orphaned,
+                thumbDeletedFiles: thumbs.deletedFiles,
+                thumbFreedBytes: thumbs.freedBytes,
+            };
         },
 
         async openPath(target) {
