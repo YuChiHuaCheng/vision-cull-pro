@@ -1,54 +1,57 @@
 import React from 'react';
+import { PanelLeftOpen } from 'lucide-react';
 
-export default function Header({ runtimeStatus }) {
+/**
+ * Slim window drag strip for non-culling pages (Library & Preferences).
+ * Never duplicates page titles — only surfaces the sidebar expand button
+ * when collapsed and any local-engine warning pill.
+ */
+export default function Header({
+    runtimeStatus,
+    sidebarCollapsed = false,
+    onToggleSidebar,
+    isMacElectron = false,
+}) {
     const analyzerReady = runtimeStatus?.analyzer?.available === true;
     const exiftoolReady = runtimeStatus?.exiftool?.ready && runtimeStatus?.exiftool?.available;
-
-    let runtimeLabel = '正在启动';
-    let runtimeTone = 'text-app-text-tertiary';
-    let runtimeDot = 'bg-app-text-tertiary';
-
-    if (runtimeStatus) {
-        if (!analyzerReady) {
-            runtimeLabel = '本地引擎不可用';
-            runtimeTone = 'text-danger';
-            runtimeDot = 'bg-danger';
-        } else if (!exiftoolReady) {
-            runtimeLabel = '本地引擎 · RAW 受限';
-            runtimeTone = 'text-warning';
-            runtimeDot = 'bg-warning';
-        } else {
-            runtimeLabel = '本地引擎就绪';
-            runtimeTone = 'text-success';
-            runtimeDot = 'bg-success shadow-[0_0_8px_rgba(52,211,153,0.8)]';
-        }
-    }
+    const hasIssue = Boolean(runtimeStatus && (!analyzerReady || !exiftoolReady));
+    const issueLabel = !analyzerReady ? '本地引擎不可用' : 'RAW 预览受限';
+    const issueTone = !analyzerReady ? 'text-danger' : 'text-warning';
+    const issueDot = !analyzerReady ? 'bg-danger' : 'bg-warning';
 
     return (
-        <header className="app-drag flex h-[38px] shrink-0 items-center justify-between border-b border-app-border bg-[#060608] pl-[78px] pr-3.5">
-            <div className="flex min-w-0 items-center gap-2.5">
-                <span className="shrink-0 font-mono text-[11px] font-semibold tracking-[0.22em] text-white">
-                    VISIONCULL
-                </span>
-                <span className="shrink-0 rounded border border-white/15 bg-white/[0.06] px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-[0.14em] text-white/80">
-                    PRO
-                </span>
-                <span className="hidden truncate font-mono text-[10px] text-app-text-tertiary md:inline">
-                    · 本地选片
-                </span>
+        <header
+            className={`app-drag flex h-[36px] shrink-0 items-center justify-between bg-page pr-4 ${
+                sidebarCollapsed && isMacElectron ? 'pl-[76px]' : 'pl-4'
+            }`}
+        >
+            <div className="app-no-drag flex items-center gap-2">
+                {sidebarCollapsed && onToggleSidebar ? (
+                    <button
+                        type="button"
+                        aria-label="展开侧边栏"
+                        title="展开侧边栏 (⌘\)"
+                        onClick={onToggleSidebar}
+                        className="icon-button"
+                    >
+                        <PanelLeftOpen className="h-3.5 w-3.5" strokeWidth={1.7} />
+                    </button>
+                ) : null}
             </div>
 
-            <div className="app-no-drag flex shrink-0 items-center gap-2">
-                <div
-                    className="flex items-center gap-1.5 rounded border border-app-border bg-[#0E0E12] px-2.5 py-0.5"
-                    title={runtimeStatus?.analyzer?.reason || runtimeStatus?.exiftool?.error || '本地离线视觉引擎状态'}
-                >
-                    <span className={`h-1.5 w-1.5 rounded-full ${runtimeDot}`} />
-                    <span className={`font-mono text-[10px] font-medium tracking-[0.12em] ${runtimeTone}`}>
-                        {runtimeLabel}
-                    </span>
+            {hasIssue ? (
+                <div className="app-no-drag flex shrink-0 items-center gap-2">
+                    <div
+                        className="flex items-center gap-1.5 rounded-[6px] border border-app-border bg-card px-2.5 py-0.5"
+                        title={runtimeStatus?.analyzer?.reason || runtimeStatus?.exiftool?.error || '本地离线视觉引擎状态'}
+                    >
+                        <span className={`h-1.5 w-1.5 rounded-full ${issueDot}`} />
+                        <span className={`font-mono text-[10px] tracking-[0.04em] ${issueTone}`}>
+                            {issueLabel}
+                        </span>
+                    </div>
                 </div>
-            </div>
+            ) : null}
         </header>
     );
 }

@@ -22,6 +22,48 @@ function resolveExiftoolPath({ app, appDir = __dirname, resourcesPath = process.
     return null;
 }
 
+function textValue(value) {
+    return String(value ?? '').trim() || null;
+}
+
+// Keep ExifTool's display conversions for the legacy fields, WB and color space.
+function opticalNumber(value) {
+    const raw = String(value ?? '').trim().replace(/^f\s*\/\s*/i, '').replace(/\s*(mm|s|ev)$/i, '');
+    const match = raw.match(/^([+-]?)(?:(\d+)\s+)?(\d+(?:\.\d+)?)(?:\s*\/\s*(\d+))?$/);
+    if (!match) return null;
+    const [, sign, whole, numerator, denominator] = match;
+    const number = Number(whole || 0) + Number(numerator) / Number(denominator ?? 1);
+    return Number.isFinite(number) ? (sign === '-' ? -number : number) : null;
+}
+
+function shutterSpeed(value) {
+    const seconds = opticalNumber(value);
+    if (!(seconds > 0)) return null;
+    const reciprocal = 1 / seconds;
+    if ((String(value).includes('/') || seconds < 0.5) && Number.isInteger(reciprocal)) {
+        return `1/${reciprocal}s`;
+    }
+    return `${seconds}s`;
+}
+
+function opticalMetadata(item) {
+    const aperture = opticalNumber(item.FNumber);
+    const focal = opticalNumber(item.FocalLength);
+    const equivalent = opticalNumber(item.FocalLengthIn35mmFormat);
+    const bias = opticalNumber(item.ExposureCompensation);
+    const ev = bias == null ? null : Number(bias.toFixed(1));
+    return {
+        aperture: aperture > 0 ? `f/${aperture}` : null,
+        shutterSpeed: shutterSpeed(item.ExposureTime),
+        iso: opticalNumber(item.ISO) ?? textValue(item.ISO),
+        focalLength: focal > 0 ? `${focal}mm` : null,
+        focalLength35mm: equivalent > 0 ? `${equivalent}mm` : null,
+        exposureBias: ev == null ? null : `${ev > 0 ? '+' : ''}${ev} EV`,
+        whiteBalance: textValue(item.WhiteBalance),
+        colorSpace: textValue(item.ColorSpace),
+    };
+}
+
 class ExiftoolDaemon {
     constructor({ app, appDir = __dirname, timeoutMs = 30000 }) {
         this.timeoutMs = timeoutMs;
@@ -210,6 +252,14 @@ class ExiftoolDaemon {
                 '-ImageHeight',
                 '-FileSize',
                 '-MIMEType',
+                '-FNumber',
+                '-ExposureTime',
+                '-ISO',
+                '-FocalLength',
+                '-FocalLengthIn35mmFormat',
+                '-ExposureCompensation',
+                '-WhiteBalance',
+                '-ColorSpace',
                 filePath,
             ]);
 
@@ -223,6 +273,7 @@ class ExiftoolDaemon {
                 height: item.ImageHeight || null,
                 fileSize: item.FileSize || null,
                 mimeType: item.MIMEType || null,
+                ...opticalMetadata(item),
             };
         } catch (err) {
             console.error(`[Exiftool] Metadata read failed for ${filePath}:`, err.message);

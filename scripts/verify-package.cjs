@@ -8,7 +8,7 @@ const { resolveAnalyzerCommand } = require('../electron/analyzer-runtime');
 const { resolveExiftoolPath } = require('../electron/exiftool-daemon');
 const windows = process.platform === 'win32';
 const resourcesPath = path.resolve(process.argv[2] || (windows ? 'release/win-unpacked/resources'
-    : 'release/mac-arm64/VisionCull Pro.app/Contents/Resources'));
+    : 'release/mac-arm64/LumiCull.app/Contents/Resources'));
 const options = { resourcesPath, app: { isPackaged: true } };
 const archive = path.join(resourcesPath, 'app.asar');
 for (const file of ['dist/index.html', 'electron/main.js', 'electron/preload.js', 'electron/services/export-worker.js']) {

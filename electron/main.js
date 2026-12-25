@@ -13,11 +13,13 @@ const { createPhotoMetadataService } = require('./services/photo-metadata-servic
 const { createProcessService } = require('./services/process-service');
 const { createRuntimeService } = require('./services/runtime-service');
 const { createScanService } = require('./services/scan-service');
+const { createUpdateService } = require('./services/update-service');
 const { registerExportIpc } = require('./ipc/register-export-ipc');
 const { registerPhotoIpc } = require('./ipc/register-photo-ipc');
 const { registerProcessIpc } = require('./ipc/register-process-ipc');
 const { registerProjectIpc } = require('./ipc/register-project-ipc');
 const { registerRuntimeIpc } = require('./ipc/register-runtime-ipc');
+const { registerUpdateIpc } = require('./ipc/register-update-ipc');
 
 protocol.registerSchemesAsPrivileged([
     { scheme: 'local', privileges: { supportFetchAPI: true, secure: true } },
@@ -42,15 +44,47 @@ const processService = createProcessService({
 });
 const exportService = createExportQueue();
 const analyticsService = createAnalyticsService({ app });
+const updateService = createUpdateService({
+    app,
+    shellModule: shell,
+    fetchImpl: (...args) => net.fetch(...args),
+    onStatusChange: (status) => {
+        for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) {
+                win.webContents.send('updater:status', status);
+            }
+        }
+    },
+});
+
+function resolveAppIconPath(macDock = false) {
+    const fileName = macDock ? 'mac-dock-icon.png' : 'app-icon.png';
+    const candidates = [
+        path.join(__dirname, '..', 'assets', fileName),
+        path.join(__dirname, '..', 'build', 'icon.png'),
+    ];
+    return candidates.find((candidate) => fs.existsSync(candidate)) || null;
+}
 
 function createWindow() {
+    const isMac = process.platform === 'darwin';
+    const windowIconPath = resolveAppIconPath(false);
     const mainWindow = new BrowserWindow({
+        title: 'LumiCull 择光',
         width: 1360,
         height: 860,
         minWidth: 1080,
         minHeight: 700,
+        ...(windowIconPath ? { icon: windowIconPath } : {}),
         titleBarStyle: 'hiddenInset',
-        backgroundColor: '#050506',
+        ...(isMac ? {
+            trafficLightPosition: { x: 15, y: 15 },
+            vibrancy: 'under-window',
+            visualEffectState: 'active',
+            backgroundColor: '#00000000',
+        } : {
+            backgroundColor: '#0D0E11',
+        }),
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             nodeIntegration: false,
@@ -152,11 +186,20 @@ function registerIpc() {
     registerPhotoIpc({ photoMetadataService, scanService });
     registerProcessIpc({ processService });
     registerExportIpc({ exportService, analyticsService });
+    registerUpdateIpc({ updateService });
 }
 
 app.whenReady().then(() => {
+    if (process.platform === 'darwin' && app.dock) {
+        const dockIconPath = resolveAppIconPath(true);
+        if (dockIconPath) {
+            const dockImg = nativeImage.createFromPath(dockIconPath);
+            if (!dockImg.isEmpty()) app.dock.setIcon(dockImg);
+        }
+    }
     registerLocalProtocol();
     cacheService.cleanupOrphanedCaches();
+    updateService.cleanupStaleFiles();
     exiftoolDaemon.start();
     registerIpc();
     createWindow();
@@ -175,6 +218,7 @@ app.on('before-quit', (event) => {
         exportService.idle().then(() => { readyToQuit = true; app.quit(); });
         return;
     }
+    updateService.cancelDownload();
     processService.cancelProcess();
     exiftoolDaemon.stop();
     cacheService.cleanupSessionCache();

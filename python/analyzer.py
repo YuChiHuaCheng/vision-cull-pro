@@ -107,6 +107,25 @@ def face_blur_score(gray, bounds):
     return float(cv2.Laplacian(face_roi, cv2.CV_64F).var())
 
 
+def compute_histogram(img, gray, bins=64):
+    def normalized(image, channel):
+        if not image.size:
+            return [0] * bins
+        counts = cv2.calcHist([image], [channel], None, [bins], [0, 256]).ravel()
+        peak = counts.max()
+        if not peak:
+            return [0] * bins
+        return np.rint(counts / peak * 100).astype(int).tolist()
+
+    # OpenCV decodes color images in BGR order.
+    return {
+        'luma': normalized(gray, 0),
+        'r': normalized(img, 2),
+        'g': normalized(img, 1),
+        'b': normalized(img, 0),
+    }
+
+
 def tone_profile(gray):
     # Separate broad bright/dark ranges from pixels near the limits of an 8-bit preview.
     hist = cv2.calcHist([gray], [0], None, [256], [0, 256]).ravel().astype(np.float64)
@@ -310,7 +329,7 @@ def combine_eye_evidence(eyes, ratios):
     # Geometry can veto a contradictory prediction, never establish a blink on its own.
     states = {eye['state'] for eye in eyes}
     if len(eyes) == 2 and len(ratios) == 2:
-        if states == {'closed'} and max(ratios) < 0.25:
+        if states == {'closed'} and max(ratios) < 0.21:
             return 'closed', min(eye['confidence'] for eye in eyes)
         if states == {'open'} and min(ratios) > 0.13:
             return 'open', min(eye['confidence'] for eye in eyes)
@@ -499,11 +518,15 @@ def half_scale_focus(gray, threshold, contrast):
 
 
 def scene_focus(gray, threshold, low_light=False):
+    return _scene_focus(gray, threshold, low_light)[:3]
+
+
+def _scene_focus(gray, threshold, low_light):
     # Signed 16-bit covers the full 8-bit Laplacian range without a float64 frame.
     edges = cv2.Laplacian(gray, cv2.CV_16S)
     score = variance(edges)
     if score >= threshold:
-        return 'pass', score, f"全局清晰 (全局方差: {score:.1f})"
+        return 'pass', score, f"全局清晰 (全局方差: {score:.1f})", 'scene_global'
 
     # Check local detail only for weak frames. Use the same edge map so tile
     # boundaries cannot introduce artificial detail.
@@ -512,61 +535,109 @@ def scene_focus(gray, threshold, low_light=False):
     stats = f"全局方差: {score:.1f}，局部最高: {detail:.1f}"
     luma_variance = variance(gray)
     if min(gray.shape) < 128 or luma_variance < 5 ** 2:
-        return 'review', score, f"可用细节过少，无法确认失焦 ({stats})"
+        return 'review', score, f"可用细节过少，无法确认失焦 ({stats})", 'scene_global'
     if score >= threshold * 0.7 and tiles[1] >= threshold * 2:
-        return 'pass', score, f"多处细节清晰 ({stats})"
+        return 'pass', score, f"多处细节清晰 ({stats})", 'scene_local'
     # Low contrast suppresses Laplacian variance quadratically.
     contrast = min(1.0, luma_variance / 32 ** 2)
     secondary = half_scale_focus(gray, threshold, contrast)
     if secondary == 'pass':
-        return 'pass', score, f"缩小至一半后多处细节清楚，大幅输出前请检查原图 ({stats})"
+        return 'pass', score, f"缩小至一半后多处细节清楚，大幅输出前请检查原图 ({stats})", 'half_scale'
     if score < threshold * 0.35 * contrast and detail < threshold * 0.6 * contrast:
         if secondary == 'review':
-            return 'review', score, f"原图偏软，缩小后仍有细节，建议确认主体焦点 ({stats})"
-        return 'fail', score, f"全局和局部均严重模糊 ({stats})"
+            return 'review', score, f"原图偏软，缩小后仍有细节，建议确认主体焦点 ({stats})", 'half_scale'
+        return 'fail', score, f"全局和局部均严重模糊 ({stats})", 'scene_local'
     # Only recheck borderline, non-portrait low-light images with surviving
     # tonal structure. Require multiple sharp regions and fine-scale edges.
     if (low_light and score >= threshold * 0.25 and score >= threshold * 0.7 * contrast
             and tiles[1] >= threshold * 2 * contrast):
         if fine_edge_ratio(gray, score) >= 0.05:
-            return 'pass', score, f"低光下多处边缘清晰 ({stats})"
-    return 'review', score, f"清晰度待确认 ({stats})"
+            return 'pass', score, f"低光下多处边缘清晰 ({stats})", 'scene_local'
+    return 'review', score, f"清晰度待确认 ({stats})", 'scene_local'
 
 
 def assess_focus(gray, faces, threshold, low_light):
     if not faces:
         return scene_focus(gray, threshold, low_light)
 
-    # A sharp bystander must not mask a soft subject. Equally prominent faces
-    # all count for a pass, but every face must be soft for a rejection.
+    # A sharp bystander must not mask a soft subject. For 1-2 subject portraits,
+    # all primary faces must be sharp; for 3+ person groups, require the majority
+    # (>= 60%) of primary faces to be sharp so one slightly off-plane guest does
+    # not demote the whole group shot. Clearly defocused primary faces (< 45% of
+    # threshold) reject directly instead of piling into pending review.
     largest = max(face['area_ratio'] for face in faces)
-    score = min(face['laplacian'] for face in faces if face['area_ratio'] >= largest * 0.5)
+    primary = [face for face in faces if face['area_ratio'] >= largest * 0.5]
+    laps = sorted(face['laplacian'] for face in primary)
+    if len(primary) >= 3:
+        passing = sum(1 for val in laps if val >= threshold * 0.75)
+        median_score = laps[len(laps) // 2]
+        if laps[-1] >= threshold and passing >= len(primary) * 0.6:
+            return 'pass', median_score, f"主体人群清晰 (人脸中位方差: {median_score:.1f})"
+        if all(val < threshold * 0.45 for val in laps):
+            return 'fail', laps[0], f"主体人脸严重失焦 (人脸方差: {laps[0]:.1f})"
+        return 'review', laps[0], f"部分主体人脸清晰度待确认 (最低人脸方差: {laps[0]:.1f})"
+
+    score = laps[0]
     if score >= threshold:
         return 'pass', score, f"主体人脸清晰 (人脸方差: {score:.1f})"
-    if all(face['laplacian'] < threshold * 0.45 for face in faces):
-        scene, _, reason = scene_focus(gray, threshold)
-        if scene == 'fail':
-            return 'fail', score, f"人脸失焦，{reason}"
+    if all(val < threshold * 0.45 for val in laps):
+        return 'fail', score, f"主体人脸严重失焦 (人脸方差: {score:.1f})"
     return 'review', score, f"主体人脸清晰度待确认 (人脸方差: {score:.1f})"
 
 
 def assess_photo(gray, faces, threshold, small_regions=(), *, low_light=False):
-    focus, score, reason = assess_focus(gray, faces, threshold, low_light)
+    if faces:
+        focus, score, reason = assess_focus(gray, faces, threshold, low_light)
+        method = 'face_min'
+    else:
+        focus, score, reason, method = _scene_focus(gray, threshold, low_light)
     # Small, weak detections cannot tell us about eye state. A sharp patch
     # this small can still be lost in an 8x8 grid, so give it a veto on rejection.
     if focus == 'fail' and any(face_blur_score(gray, box) >= threshold * 0.45 for box in small_regions):
         focus, reason = 'review', '画面偏软，局部仍有细节，建议确认主体焦点'
-    details = {'focus': {'verdict': focus, 'reason': reason}, 'sharpness_score': round(score, 2)}
+    details = {
+        'focus': {
+            'verdict': focus, 'reason': reason, 'method': method,
+            'score': round(score, 2), 'threshold': float(threshold),
+        },
+        'sharpness_score': round(score, 2),
+    }
     if focus == 'fail':
         return decision('reject', reason, faces, **details)
     if focus == 'review':
         return decision('review', reason, faces, **details)
-    closed = sum(face['eye_state'] == 'closed' for face in faces)
+
+    # Focus passed: only demote to review when a prominent subject face clearly
+    # has both eyes closed. Uncertain eye states (profiles, smiles, small faces)
+    # and tiny background bystanders stay keep with an advisory note.
+    largest = max((face.get('area_ratio', 0) for face in faces), default=0)
+    subject_faces = (
+        [face for face in faces if face.get('area_ratio', 0) >= largest * 0.30]
+        if largest > 0 else list(faces)
+    )
+    subject_closed = [face for face in subject_faces if face['eye_state'] == 'closed']
+    total_closed = sum(face['eye_state'] == 'closed' for face in faces)
+    bg_closed = max(0, total_closed - len(subject_closed))
     uncertain = sum(face['eye_state'] == 'uncertain' for face in faces)
-    if closed:
-        return decision('review', f"检测到 {closed} 张人脸疑似闭眼，建议人工复核", faces, **details)
+
+    is_minor_crowd_blink = (
+        len(faces) >= 5
+        and len(subject_closed) == 1
+        and subject_closed[0].get('area_ratio', 0) < 0.005
+    )
+
+    if subject_closed and not is_minor_crowd_blink:
+        return decision('review', f"检测到 {len(subject_closed)} 张主体人脸疑似闭眼，建议确认", faces, **details)
+
+    advisories = []
+    if is_minor_crowd_blink:
+        advisories.append('人群中 1 张小脸疑似闭眼')
+    if bg_closed:
+        advisories.append(f"{bg_closed} 张背景小脸疑似闭眼")
     if uncertain:
-        return decision('review', f"检测到 {uncertain} 张人脸眼部状态不确定，建议人工复核", faces, **details)
+        advisories.append(f"{uncertain} 张人脸眼态未确认")
+    if advisories:
+        return decision('keep', f"眼态提示：{'、'.join(advisories)}。{reason}", faces, **details)
     return decision('keep', reason, faces, **details)
 
 
@@ -581,7 +652,7 @@ def compute_dhash(gray):
     return np.packbits(bits, bitorder='big').tobytes().hex()
 
 
-def process_image(img_path, blur_threshold, face_mesh, onnx_pipeline, include_faces=True):
+def process_image(img_path, blur_threshold, face_mesh, onnx_pipeline, include_faces=True, inspect_all_faces=False):
     model_status = build_model_status(onnx_pipeline)
     # OpenCV's Windows path handling can fail on non-ASCII file names.
     if os.name == 'nt':
@@ -599,25 +670,60 @@ def process_image(img_path, blur_threshold, face_mesh, onnx_pipeline, include_fa
     if not detections and not onnx_pipeline.ready:
         detections = detect_haar_faces(gray)
 
-    subjects, small_regions = [], []
+    subjects, small_regions, uninspected = [], [], []
+    small_count = 0
     for detection in detections:
         bounds = detection['bounds']
-        if usable_face(bounds, detection['confidence'], gray.size):
+        if not usable_face(bounds, detection['confidence'], gray.size):
+            small_count += 1
+            # Preserve the original focus decision's sample and work budget.
+            if len(subjects) < MAX_FACES and len(small_regions) < MAX_FACES:
+                small_regions.append(bounds)
+        elif inspect_all_faces is True or len(subjects) < MAX_FACES:
             subjects.append(detection)
-            if len(subjects) == MAX_FACES:
-                break
-        elif len(small_regions) < MAX_FACES:
-            small_regions.append(bounds)
+        else:
+            x1, y1, x2, y2 = map(int, bounds)
+            uninspected.append({
+                'index': len(subjects) + len(uninspected) + 1,
+                'bounds': {'x': x1, 'y': y1, 'width': x2 - x1, 'height': y2 - y1},
+                'confidence': float(detection['confidence']),
+                'status': 'uninspected',
+            })
     faces = [
         build_face_result(img, gray, detection, face_mesh, blur_threshold, onnx_pipeline, include_faces)
         for detection in subjects
     ]
+    for index, face in enumerate(faces, 1):
+        face['index'] = index
     exposure = assess_exposure(gray, faces)
     low_light = exposure['severity'] == 'notice' and exposure['status'] == 'underexposed'
     result = assess_photo(gray, faces, blur_threshold, small_regions, low_light=low_light)
     img_h, img_w = img.shape[:2]
+    limitations = []
+    if uninspected:
+        limitations.append('max_faces_budget_exceeded')
+    if small_count:
+        limitations.append('small_faces')
+    if faces and (face_mesh is None or model_status['landmark_model'] == 'unavailable'):
+        limitations.append('face_mesh_unavailable')
+    if max(img_w, img_h) < 1200 and (faces or small_count):
+        limitations.append('low_resolution_preview')
+    result['uninspected_faces'] = uninspected
+    result['face_coverage'] = {
+        'detected_total': len(faces) + len(uninspected),
+        'inspected_count': len(faces),
+        'uninspected_count': len(uninspected),
+        'uncertain_eye_count': sum(face['eye_state'] == 'uncertain' for face in faces),
+        'closed_eye_count': sum(face['eye_state'] == 'closed' for face in faces),
+        'soft_face_count': sum(face['is_blur'] for face in faces),
+        'small_region_count': small_count,
+        'truncated': bool(uninspected),
+        'max_faces_budget': MAX_FACES,
+        'limitations': limitations,
+    }
     result['image_size'] = {'width': int(img_w), 'height': int(img_h)}
     result['dhash'] = dhash
+    result['histogram'] = compute_histogram(img, gray, 64)
     result['model_status'] = model_status
     return apply_exposure_review(result, exposure)
 
@@ -660,11 +766,13 @@ def main():
                 img_path = data.get('file')
                 blur_threshold = float(data.get('threshold', 200.0))
                 include_faces = data.get('include_faces', True) is not False
+                inspect_all_faces = data.get('inspect_all_faces', False) is True
 
                 if not img_path:
                     result = decision('failed', '未提供图片路径', model_status=build_model_status(onnx_pipeline))
                 else:
-                    result = process_image(img_path, blur_threshold, face_mesh, onnx_pipeline, include_faces)
+                    result = process_image(img_path, blur_threshold, face_mesh, onnx_pipeline,
+                                           include_faces=include_faces, inspect_all_faces=inspect_all_faces)
             except json.JSONDecodeError:
                 result = decision('failed', 'JSON格式无法解析', model_status=build_model_status(onnx_pipeline))
             except Exception as error:

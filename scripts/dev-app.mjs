@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const devServerUrl = process.env.VITE_DEV_SERVER_URL || 'http://127.0.0.1:5173';
@@ -6,6 +7,26 @@ const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const electronCommand = process.platform === 'win32'
     ? 'node_modules\\.bin\\electron.cmd'
     : 'node_modules/.bin/electron';
+
+// Sync macOS dev Electron.app bundle icon so Stage Manager / Mission Control / Cmd+Tab show LumiCull's icon in dev mode too.
+if (process.platform === 'darwin') {
+    const srcIcon = 'build/icon.icns';
+    const devApp = 'node_modules/electron/dist/Electron.app';
+    const destIcon = `${devApp}/Contents/Resources/electron.icns`;
+    try {
+        if (fs.existsSync(srcIcon) && fs.existsSync(destIcon)) {
+            const srcBuf = fs.readFileSync(srcIcon);
+            const destBuf = fs.readFileSync(destIcon);
+            if (!srcBuf.equals(destBuf)) {
+                fs.copyFileSync(srcIcon, destIcon);
+                const now = new Date();
+                fs.utimesSync(devApp, now, now);
+            }
+        }
+    } catch {
+        // Non-fatal in dev mode.
+    }
+}
 
 const children = new Set();
 

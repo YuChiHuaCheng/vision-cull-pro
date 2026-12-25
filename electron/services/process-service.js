@@ -1,11 +1,13 @@
 const { randomUUID } = require('node:crypto');
 const { StringDecoder } = require('node:string_decoder');
 const fs = require('fs');
+const os = require('node:os');
 const path = require('path');
 const { spawn } = require('child_process');
 const { net } = require('electron');
-const { isJPG, isRAW, listImageFiles } = require('../file-types');
+const { isJPG, isRAW, listImageFiles, normalizeFormatFilter } = require('../file-types');
 const { resolveAnalyzerCommand } = require('../analyzer-runtime');
+const { computeMultiDimensionalScore, summarizeScoreReason } = require('./photo-scoring');
 
 const CLOUD_AI_ENABLED = false;
 const PREFETCH_WINDOW = 2;
@@ -70,96 +72,6 @@ function extractQualityNumber(reason = '', faces = []) {
     return match ? Number(match[1]) : null;
 }
 
-function deriveScore({ keep, quality, threshold }) {
-    if (Number.isFinite(quality) && threshold) {
-        const normalized = Math.round((quality / threshold) * 72);
-        const base = keep ? 26 : 8;
-        return Math.max(keep ? 70 : 5, Math.min(98, base + normalized));
-    }
-    return keep ? 78 : 36;
-}
-
-function buildLocalEngineResults({ verdict, reason, faces, score, threshold, modelStatus, exposure, focus, quality }) {
-    if (verdict === 'failed') {
-        return [{ id: 'runtime', name: '本地分析', score: 0, verdict: 'fail', reason }];
-    }
-    const keep = verdict === 'keep';
-    const focusReason = focus?.reason || (Number.isFinite(quality)
-        ? `清晰度 ${Math.round(quality)}，阈值 ${Math.round(threshold)}`
-        : reason || '未获得清晰度数值');
-    const blinkCount = faces.filter((face) => face.is_blink).length;
-    const uncertainEyeCount = faces.filter((face) => face.eye_state === 'uncertain').length;
-    const faceCount = faces.length;
-    const focusVerdict = focus?.verdict ?? (quality == null || quality >= threshold ? 'pass'
-        : (quality < threshold * (faceCount ? 0.45 : 0.35) ? 'fail' : 'review'));
-    const blinkRejected = verdict === 'reject' && blinkCount > 0 && blinkCount === faceCount && focusVerdict !== 'fail';
-    const blinkVerdict = blinkRejected ? 'fail' : (blinkCount || uncertainEyeCount ? 'review' : 'pass');
-    const blinkReason = faceCount
-        ? (
-            blinkCount > 0
-                ? `检测到 ${blinkCount} 张人脸疑似闭眼，建议人工复核`
-                : (uncertainEyeCount > 0 ? `${uncertainEyeCount} 张人脸眼部状态不确定，建议人工复核` : '未检测到闭眼')
-        )
-        : '未检测到人脸，跳过闭眼判断';
-
-    const meshUnavailable = modelStatus?.landmark_model === 'unavailable';
-    const runtimeReady = modelStatus?.onnx_ready && !meshUnavailable;
-    const runtimeReason = meshUnavailable ? 'FaceMesh 不可用，无法判断眼态' : modelStatus?.onnx_ready
-        ? `YuNet 人脸检测 + OCEC 闭眼模型已就绪，特征点使用 ${modelStatus.landmark_model || 'FaceMesh'}`
-        : `ONNX 模型未完整就绪，当前人脸检测降级到 ${modelStatus?.face_detector || 'haar'}${modelStatus?.reason ? `：${modelStatus.reason}` : ''}`;
-    const exposureStatus = exposure?.status || 'normal';
-    const exposureVerdict = exposure?.needs_review ? 'review' : 'pass';
-    const exposureScore = exposure?.needs_review ? 68 : (exposure?.severity === 'notice' ? 78 : 92);
-
-    return [
-        {
-            id: 'runtime',
-            name: '本地模型运行时',
-            score: runtimeReady ? 94 : 62,
-            verdict: runtimeReady ? 'pass' : 'review',
-            reason: runtimeReason,
-        },
-        {
-            id: 'focus',
-            name: faceCount ? '人脸清晰度' : '全局清晰度',
-            score,
-            verdict: focusVerdict,
-            reason: focusReason,
-        },
-        {
-            id: 'exposure',
-            name: '曝光与动态范围',
-            score: exposureScore,
-            verdict: exposureVerdict,
-            reason: exposure?.reason || (exposureStatus === 'normal' ? '曝光正常' : '曝光状态待确认'),
-        },
-        {
-            id: 'blink',
-            name: '闭眼检测',
-            score: blinkCount > 0 ? 58 : (uncertainEyeCount > 0 ? 66 : 92),
-            verdict: blinkVerdict,
-            reason: blinkRejected ? reason : blinkReason,
-        },
-        {
-            id: 'composition',
-            name: '基础构图',
-            score: keep ? Math.max(70, Math.min(90, score - 4)) : Math.max(20, Math.min(62, score + 8)),
-            verdict: keep ? 'pass' : (verdict === 'reject' ? 'fail' : 'review'),
-            reason: keep ? '主体可用，进入保留候选' : reason,
-        },
-    ];
-}
-
-function summarizeScoreReason({ score, verdict, reason, engineResults = [] }) {
-    if (verdict === 'failed') return `分析失败：${reason}`;
-    const leading = { keep: '建议保留', review: '建议复核', reject: '建议淘汰' }[verdict];
-    const engineSummary = engineResults
-        .slice(0, 2)
-        .map((engine) => `${engine.name}${engine.score ? ` ${Math.round(engine.score)}分` : ''}`)
-        .join('，');
-    return `${leading}：综合 ${Math.round(score)} 分。${reason || engineSummary || '已完成本地质量检测'}`;
-}
-
 function createProcessService({
     app,
     appDir,
@@ -168,7 +80,8 @@ function createProcessService({
     fsModule = fs,
     pathModule = path,
     spawnProcess = spawn,
-    fetchImpl = net.fetch,
+    fetchImpl = net?.fetch,
+    workerCount: defaultWorkerCount,
     startupTimeoutMs = app?.isPackaged ? 60000 : 20000,
     photoTimeoutMs = 30000,
 }) {
@@ -196,7 +109,10 @@ function createProcessService({
         }
     }
 
-    async function runScan({ targetPath, blurThreshold = 200, formatFilter = 'all', aiConfig, taskId, sendUpdate, signal }) {
+    async function runScan({
+        targetPath, blurThreshold = 200, formatFilter = 'all', aiConfig, taskId, sendUpdate, signal,
+        workerCount = defaultWorkerCount, onlyFiles, inspectAllFaces,
+    }) {
         if (!targetPath || !fsModule.existsSync(targetPath)) {
             sendUpdate({ type: 'error', message: '提供的路径不存在或为空' });
             return;
@@ -208,7 +124,12 @@ function createProcessService({
 
         let files;
         try {
-            files = listImageFiles(fsModule, targetPath, formatFilter);
+            const requested = Array.isArray(onlyFiles) ? new Set(onlyFiles) : null;
+            // An explicitly requested JPEG must not be hidden by its same-stem RAW.
+            const filter = requested && normalizeFormatFilter(formatFilter).includes('all')
+                ? ['raw', 'jpg', 'png'] : formatFilter;
+            files = listImageFiles(fsModule, targetPath, filter);
+            if (requested) files = files.filter(file => requested.has(file));
         } catch {
             sendUpdate({ type: 'error', message: '读取图片列表失败。' });
             return;
@@ -259,6 +180,8 @@ function createProcessService({
                 targetPath,
                 blurThreshold,
                 analyzerCommand,
+                workerCount,
+                inspectAllFaces,
                 previews,
                 sendUpdate,
                 signal,
@@ -287,7 +210,7 @@ function createPreviewQueue({ files, targetPath, previewDir, exiftoolDaemon, fsM
     let nextIndex = 0;
     let closed = false;
     let tail = Promise.resolve();
-    let cancelWait;
+    const waiters = new Set();
 
     async function prepare(index) {
         if (closed || signal.aborted) return null;
@@ -324,7 +247,8 @@ function createPreviewQueue({ files, targetPath, previewDir, exiftoolDaemon, fsM
     function close() {
         closed = true;
         signal.removeEventListener('abort', close);
-        cancelWait?.({ previewPath: null });
+        for (const resolve of waiters) resolve({ previewPath: null });
+        waiters.clear();
     }
 
     signal.addEventListener('abort', close, { once: true });
@@ -334,15 +258,17 @@ function createPreviewQueue({ files, targetPath, previewDir, exiftoolDaemon, fsM
         async take() {
             if (closed) return null;
             fill();
+            let waiter;
             try {
                 const item = await new Promise((resolve) => {
-                    cancelWait = resolve;
+                    waiter = resolve;
+                    waiters.add(resolve);
                     queue.shift().then(resolve);
                 });
                 if (item.error) throw item.error;
                 return item.previewPath;
             } finally {
-                cancelWait = null;
+                waiters.delete(waiter);
             }
         },
     };
@@ -469,6 +395,7 @@ function createAnalyzer(command, spawnProcess, signal, startupTimeoutMs, photoTi
     let buffer = '';
     let pending = null;
     let stopped = null;
+    let exitTimer;
 
     function settle(error, result) {
         if (!pending) return;
@@ -485,6 +412,9 @@ function createAnalyzer(command, spawnProcess, signal, startupTimeoutMs, photoTi
         signal.removeEventListener('abort', cancel);
         settle(stopped);
         if (!error && child.stdin.end) {
+            // A stuck native runtime must not outlive a completed scan.
+            exitTimer = setTimeout(() => child.kill('SIGKILL'), 2000);
+            exitTimer.unref();
             child.stdin.end('exit\n');
         } else {
             child.kill('SIGKILL');
@@ -511,7 +441,10 @@ function createAnalyzer(command, spawnProcess, signal, startupTimeoutMs, photoTi
     signal.addEventListener('abort', cancel, { once: true });
     child.on('error', stop);
     child.stdin.on('error', stop);
-    child.on('close', (code) => stop(new Error(`分析引擎异常退出 (代码 ${code})`)));
+    child.on('close', (code) => {
+        clearTimeout(exitTimer);
+        stop(new Error(`分析引擎异常退出 (代码 ${code})`));
+    });
     child.stderr.on('data', (data) => console.warn('[Analyzer]', data.toString()));
     child.stdout.on('data', (chunk) => {
         if (stopped) return;
@@ -557,91 +490,159 @@ function createAnalyzer(command, spawnProcess, signal, startupTimeoutMs, photoTi
     };
 }
 
-function localResult(result, threshold) {
-    let { verdict } = result;
-    if (!['keep', 'review', 'reject', 'failed'].includes(verdict)) {
-        if (result.needs_review || result.needsReview) verdict = 'review';
-        else if (result.keep === true) verdict = 'keep';
-        else verdict = result.keep === false ? 'reject' : 'failed';
-    }
+function localVerdict(result) {
+    if (['keep', 'review', 'reject', 'failed'].includes(result.verdict)) return result.verdict;
+    if (result.needs_review || result.needsReview) return 'review';
+    if (result.keep === true) return 'keep';
+    return result.keep === false ? 'reject' : 'failed';
+}
+
+function localResult(result, threshold, embeddedPreview) {
+    const verdict = localVerdict(result);
     const keep = verdict === 'keep';
     const needsReview = verdict === 'review';
     const reason = result.reason || (verdict === 'failed' ? '分析器未返回有效结果' : '');
     const faces = Array.isArray(result.faces) ? result.faces.filter(Boolean) : [];
+    const coverage = result.face_coverage;
+    const limitations = new Set(Array.isArray(coverage?.limitations) ? coverage.limitations : []);
+    if (embeddedPreview || result.isEmbeddedPreview === true) limitations.add('embedded_preview');
+    const faceCoverage = coverage ? {
+        detectedTotal: coverage.detected_total,
+        inspectedCount: coverage.inspected_count,
+        uninspectedCount: coverage.uninspected_count,
+        uncertainEyeCount: coverage.uncertain_eye_count,
+        closedEyeCount: coverage.closed_eye_count,
+        softFaceCount: coverage.soft_face_count,
+        smallRegionCount: coverage.small_region_count,
+        truncated: coverage.truncated,
+        maxFacesBudget: coverage.max_faces_budget,
+        limitations: [...limitations],
+    } : null;
+    const uninspectedFaces = coverage && Array.isArray(result.uninspected_faces)
+        ? result.uninspected_faces.filter(Boolean).map(({ index, bounds, confidence }) =>
+            ({ index, bounds, confidence, status: 'uninspected' })) : [];
     const modelStatus = result.model_status || null;
     const exposure = result.exposure || null;
     // Older analyzers only provided the variance in the reason or face list.
     const quality = Number.isFinite(result.sharpness_score)
         ? result.sharpness_score : extractQualityNumber(reason, faces);
-    const rawScore = Number.isFinite(result.score) ? result.score : deriveScore({ keep, quality, threshold });
-    const keepLimit = exposure?.severity === 'notice' ? 78 : 100;
-    const score = verdict === 'failed' ? 0 : Math.min(rawScore, { keep: keepLimit, review: 68, reject: 35 }[verdict]);
-    const engineResults = buildLocalEngineResults({
-        verdict, reason, faces, score, threshold, modelStatus, exposure, focus: result.focus, quality,
+    const scored = computeMultiDimensionalScore({
+        verdict,
+        reason,
+        faces,
+        threshold,
+        modelStatus,
+        exposure,
+        focus: result.focus || null,
+        quality,
+        faceCoverage,
+        histogram: result.histogram || null,
     });
-    const scoreReason = summarizeScoreReason({ score, verdict, reason, engineResults });
+    const score = verdict === 'failed'
+        ? 0
+        : (Number.isFinite(result.score) ? result.score : scored.score);
+    const scoreReason = Number.isFinite(result.score)
+        ? summarizeScoreReason({ score, verdict, reason, engineResults: scored.engineResults, scoreBreakdown: scored.scoreBreakdown })
+        : scored.scoreReason;
     return {
         verdict, keep, needsReview, needs_review: needsReview, reason,
-        score, scoreReason, engineResults, faces, modelStatus, exposure,
+        score, scoreVersion: scored.scoreVersion, scoreBreakdown: scored.scoreBreakdown,
+        scoreReason, engineResults: scored.engineResults, faces, modelStatus, exposure,
+        faceCoverage, uninspectedFaces,
         imageSize: result.image_size ?? null,
+        histogram: result.histogram || null,
+        focus: result.focus || null,
     };
 }
 
+function localWorkerCount(total, available, requested = process.env.VISIONCULL_WORKERS) {
+    if (!available || total < 6) return 1;
+    if (requested != null && String(requested).trim() && Number.isFinite(Number(requested))) {
+        return Math.min(6, Math.max(1, Math.trunc(Number(requested))));
+    }
+    return Math.min(Math.max(2, Math.floor(os.cpus().length / 2)), 4);
+}
+
 async function runLocalProcess({
-    files, targetPath, blurThreshold, analyzerCommand, previews, sendUpdate,
-    signal, taskId, startupTimeoutMs, photoTimeoutMs, fsModule, pathModule, spawnProcess,
+    files, targetPath, blurThreshold, analyzerCommand, previews, sendUpdate, workerCount, inspectAllFaces,
+    signal: scanSignal, taskId, startupTimeoutMs, photoTimeoutMs, fsModule, pathModule, spawnProcess,
 }) {
-    let analyzer;
-    try {
-        if (analyzerCommand.available) {
-            analyzer = createAnalyzer(analyzerCommand, spawnProcess, signal, startupTimeoutMs, photoTimeoutMs);
-            await analyzer.ready;
-        }
-        for (const [index, file] of files.entries()) {
-            if (signal.aborted) return;
-            const originalPath = pathModule.join(targetPath, file);
-            const previewPath = await previews.take();
-            if (signal.aborted) return;
-            let result;
-            if (!previewPath) {
-                result = { verdict: 'review', reason: 'RAW 预览不可用，建议人工复核' };
-            } else if (!analyzerCommand.available) {
-                result = { verdict: 'failed', reason: '本地分析器未就绪' };
-            } else {
-                if (!analyzer) {
-                    analyzer = createAnalyzer(analyzerCommand, spawnProcess, signal, startupTimeoutMs, photoTimeoutMs);
-                    await analyzer.ready;
-                }
-                if (signal.aborted) return;
-                try {
-                    result = await analyzer.analyze({
-                        // The inspector renders crops from normalized coordinates. Avoid embedding JPEGs in project JSON.
-                        req_id: `${taskId}:${index}`, file: previewPath, threshold: blurThreshold, include_faces: false,
-                    });
-                } catch (error) {
-                    if (signal.aborted) return;
-                    result = { verdict: 'failed', reason: error.message };
-                    analyzer.stop();
-                    analyzer = null;
-                }
-            }
-            if (signal.aborted) return;
-            let fileSize;
+    const count = localWorkerCount(files.length, analyzerCommand.available, workerCount);
+    const pool = new AbortController();
+    const signal = AbortSignal.any([scanSignal, pool.signal]);
+    let nextIndex = 0;
+    let completed = 0;
+
+    async function worker() {
+        let analyzer;
+        async function start() {
             try {
-                fileSize = formatFileSize(fsModule.statSync(originalPath).size);
+                analyzer = createAnalyzer(analyzerCommand, spawnProcess, signal, startupTimeoutMs, photoTimeoutMs);
+                await analyzer.ready;
             } catch (error) {
-                result = { verdict: 'failed', reason: `读取文件信息失败：${error.message}` };
-                fileSize = '未知';
+                analyzer = null;
+                return error;
             }
-            sendUpdate({
-                type: 'progress', current: index + 1, fileName: file,
-                ...localResult(result, blurThreshold), originalPath, previewPath, fileSize,
-                ...burstMetadata(result, originalPath, fsModule),
-            });
         }
-        sendUpdate({ type: 'done' });
+
+        try {
+            while (!signal.aborted && nextIndex < files.length) {
+                // Claim the file and its FIFO preview together, before yielding to another worker.
+                const index = nextIndex++;
+                const file = files[index];
+                const originalPath = pathModule.join(targetPath, file);
+                const [previewPath, startupError] = await Promise.all([
+                    previews.take(),
+                    !analyzer && analyzerCommand.available ? start() : null,
+                ]);
+                if (signal.aborted) return;
+                let result;
+                if (startupError) {
+                    if (count === 1 && index === 0) throw startupError;
+                    result = { verdict: 'failed', reason: startupError.message };
+                } else if (!previewPath) {
+                    result = { verdict: 'review', reason: 'RAW 预览不可用，建议人工复核' };
+                } else if (!analyzerCommand.available) {
+                    result = { verdict: 'failed', reason: '本地分析器未就绪' };
+                } else {
+                    try {
+                        result = await analyzer.analyze({
+                            req_id: `${taskId}:${index}`, file: previewPath, threshold: blurThreshold, include_faces: false,
+                            ...(inspectAllFaces === true && { inspect_all_faces: true }),
+                        });
+                    } catch (error) {
+                        if (signal.aborted) return;
+                        result = { verdict: 'failed', reason: error.message };
+                    }
+                    if (signal.aborted) return;
+                    if (localVerdict(result) === 'failed') {
+                        analyzer.stop(new Error(result.reason));
+                        analyzer = null;
+                    }
+                }
+                let fileSize;
+                try {
+                    fileSize = formatFileSize(fsModule.statSync(originalPath).size);
+                } catch (error) {
+                    result = { verdict: 'failed', reason: `读取文件信息失败：${error.message}` };
+                    fileSize = '未知';
+                }
+                sendUpdate({
+                    type: 'progress', current: ++completed, total: files.length, fileName: file,
+                    ...localResult(result, blurThreshold, isRAW(file) && !!previewPath), originalPath, previewPath, fileSize,
+                    ...burstMetadata(result, originalPath, fsModule),
+                });
+            }
+        } finally {
+            analyzer?.stop();
+        }
+    }
+
+    try {
+        await Promise.all(Array.from({ length: count }, worker));
+        if (!signal.aborted) sendUpdate({ type: 'done' });
     } finally {
-        analyzer?.stop();
+        pool.abort();
     }
 }
 

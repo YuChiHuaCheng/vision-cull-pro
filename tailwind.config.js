@@ -9,6 +9,7 @@ export default {
     extend: {
       colors: {
         stage: 'rgb(var(--bg-stage) / <alpha-value>)',
+        'stage-deep': 'rgb(var(--bg-stage-deep) / <alpha-value>)',
         input: 'rgb(var(--bg-input) / <alpha-value>)',
         page: 'rgb(var(--bg-page) / <alpha-value>)',
         sidebar: 'rgb(var(--bg-sidebar) / <alpha-value>)',
@@ -29,12 +30,22 @@ export default {
         info: 'rgb(var(--info) / <alpha-value>)',
       },
       fontFamily: {
-        sans: ['"Inter"', '"SF Pro Display"', '"SF Pro Text"', '"PingFang SC"', '"Microsoft YaHei"', 'sans-serif'],
+        sans: ['"Inter"', '"SF Pro Display"', '"SF Pro Text"', '"PingFang SC"', '"Hiragino Sans GB"', '"Microsoft YaHei"', 'sans-serif'],
         mono: ['"JetBrains Mono"', '"SF Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
       },
+      transitionDuration: {
+        hover: '80ms',
+        micro: '100ms',
+        verdict: '140ms',
+        view: '200ms',
+      },
+      transitionTimingFunction: {
+        enter: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        exit: 'cubic-bezier(0.55, 0, 1, 0.45)',
+      },
       animation: {
-        'fade-in': 'fadeIn 0.16s ease-out forwards',
-        'slide-up': 'slideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+        'fade-in': 'fadeIn 0.14s cubic-bezier(0.22, 1, 0.36, 1) forwards',
+        'slide-up': 'slideUp 0.14s cubic-bezier(0.22, 1, 0.36, 1) forwards',
       },
       keyframes: {
         fadeIn: {
@@ -42,8 +53,8 @@ export default {
           '100%': { opacity: '1' },
         },
         slideUp: {
-          '0%': { opacity: '0', transform: 'translateY(6px)' },
-          '100%': { opacity: '1', transform: 'translateY(0)' },
+          '0%': { opacity: '0', transform: 'translate3d(0, 4px, 0)' },
+          '100%': { opacity: '1', transform: 'translate3d(0, 0, 0)' },
         },
       },
       boxShadow: {

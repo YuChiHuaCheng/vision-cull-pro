@@ -82,9 +82,12 @@ app.whenReady().then(async () => {
     const pick = await js(`(${measure})('p')`);
     await wait(600);
     const text = await js('document.body.innerText');
-    assert.match(text, /IMG_00091\.jpg/);
-    assert.match(text, /6,?018/);
+    // IMG_00001..00003 form a burst: first ArrowRight in AutoBurstArena picks IMG_00002 and advances to IMG_00004.
+    assert.match(text, /IMG_00093\.jpg/);
+    assert.match(text, /6,?017/);
     assert.equal(projectLoads, 1);
+    assert.ok(nav.median < 50, `nav median ${nav.median}ms must be < 50ms`);
+    assert.ok(pick.median < 50, `pick median ${pick.median}ms must be < 50ms`);
     console.log(JSON.stringify({ dist, nav, pick, metadataRequests, loadsInLibrary }));
     app.quit();
 }).catch(error => { console.error(error); app.exit(1); });

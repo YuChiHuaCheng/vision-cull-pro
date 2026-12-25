@@ -8,6 +8,11 @@ function registerProjectIpc({ projectStateStore }) {
         projectStateStore.saveProjectState(projectPath, projectState || {});
         return { success: true };
     });
+    ipcMain.handle('state:updateProjectMeta', (event, projectPath, patch) => {
+        const result = projectStateStore.updateProjectMeta(projectPath, patch);
+        if (!result.success) throw new Error(result.error);
+        return result;
+    });
     ipcMain.handle('state:relinkProject', (event, from, to, projectMeta, files) =>
         projectStateStore.relinkProject(from, to, projectMeta, files));
     ipcMain.handle('state:deleteProject', async (event, projectPath) => projectStateStore.deleteProjectState(projectPath));

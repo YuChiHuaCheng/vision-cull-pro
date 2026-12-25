@@ -50,35 +50,93 @@ function isImage(filename, formatFilter = 'all') {
     return false;
 }
 
-function deduplicateFiles(files) {
-    const byBaseName = new Map();
-    for (const file of files) {
-        const baseName = path.parse(file).name;
-        const existing = byBaseName.get(baseName);
-        if (!existing || (isRAW(file) && isJPG(existing))) {
-            byBaseName.set(baseName, file);
-        }
-    }
-    return Array.from(byBaseName.values());
+const IGNORED_DIRECTORIES = new Set([
+    '__MACOSX',
+    'VisionCull_Selected',
+    '$RECYCLE.BIN',
+    'System Volume Information',
+]);
+
+function toPosixRelative(relPath) {
+    return String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
 }
 
-function listImageFiles(fs, targetPath, formatFilter = 'all') {
+function deduplicateFiles(files) {
+    const byDirAndStem = new Map();
+    for (const file of files) {
+        const normalized = toPosixRelative(file);
+        const parsed = path.posix.parse(normalized);
+        const key = `${parsed.dir.toLowerCase()}/${parsed.name.toLowerCase()}`;
+        const existing = byDirAndStem.get(key);
+        if (!existing || (isRAW(normalized) && isJPG(existing))) {
+            byDirAndStem.set(key, normalized);
+        }
+    }
+    return Array.from(byDirAndStem.values());
+}
+
+function listImageFiles(fs, targetPath, formatFilter = 'all', options = {}) {
     const normalizedFilter = normalizeFormatFilter(formatFilter);
-    const allItems = fs.readdirSync(targetPath, { withFileTypes: true });
-    let files = [];
-    for (const entry of allItems) {
-        const item = typeof entry === 'string' ? entry : entry.name;
-        if (!isImage(item, normalizedFilter)) continue;
-        if (typeof entry === 'string' || entry.isSymbolicLink()) {
-            try {
-                if (!fs.statSync(path.join(targetPath, item)).isFile()) continue;
-            } catch { continue; }
-        } else if (!entry.isFile()) continue;
-        files.push(item);
+    const maxDepth = Number.isInteger(options.maxDepth) ? options.maxDepth : 10;
+    const files = [];
+
+    function walk(currentDir, relPrefix, depth) {
+        let entries;
+        try {
+            entries = fs.readdirSync(currentDir, { withFileTypes: true });
+        } catch {
+            return;
+        }
+        for (const entry of entries) {
+            const item = typeof entry === 'string' ? entry : entry.name;
+            if (!item || item.startsWith('.')) continue;
+            const fullPath = path.join(currentDir, item);
+            const relPath = relPrefix ? `${relPrefix}/${item}` : item;
+
+            if (typeof entry === 'string') {
+                let stat;
+                try {
+                    stat = fs.lstatSync(fullPath);
+                } catch { continue; }
+                if (stat.isSymbolicLink()) continue;
+                if (stat.isDirectory()) {
+                    if (depth < maxDepth && !IGNORED_DIRECTORIES.has(item)) {
+                        walk(fullPath, relPath, depth + 1);
+                    }
+                    continue;
+                }
+                if (stat.isFile() && isImage(item, normalizedFilter)) {
+                    files.push(relPath);
+                }
+                continue;
+            }
+
+            if (entry.isSymbolicLink()) {
+                // Allow symlinked image files for compatibility, skip symlinked directories to prevent cycles.
+                if (!isImage(item, normalizedFilter)) continue;
+                try {
+                    if (fs.statSync(fullPath).isFile()) files.push(relPath);
+                } catch { /* ignore broken symlink */ }
+                continue;
+            }
+
+            if (entry.isDirectory()) {
+                if (depth < maxDepth && !IGNORED_DIRECTORIES.has(item)) {
+                    walk(fullPath, relPath, depth + 1);
+                }
+                continue;
+            }
+
+            if (entry.isFile() && isImage(item, normalizedFilter)) {
+                files.push(relPath);
+            }
+        }
     }
 
+    walk(targetPath, '', 0);
+
     if (normalizedFilter.includes('all')) {
-        files = deduplicateFiles(files);
+        return deduplicateFiles(files);
     }
 
     return files;

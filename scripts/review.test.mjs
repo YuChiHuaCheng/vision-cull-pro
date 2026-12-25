@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { createRequire } from 'node:module';
+import { createAnalyticsService } from '../electron/services/analytics-service.js';
+import { createExportService } from '../electron/services/export-service.js';
+import { createPhotoMetadataService } from '../electron/services/photo-metadata-service.js';
+import { createProcessService } from '../electron/services/process-service.js';
+import { computeMultiDimensionalScore, upgradeLegacyLocalResult, SCORE_VERSION } from '../electron/services/photo-scoring.js';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -169,4 +176,939 @@ test('photo URLs keep drive letters in the path and escape reserved characters',
     const { photoUrl } = await load('../bridge/photo-url');
     assert.equal(photoUrl('C:\\Photos #1\\a.jpg'), 'local:///C:/Photos%20%231/a.jpg');
     assert.equal(photoUrl('/shot/a?b%.png'), 'local:///shot/a%3Fb%25.png');
+});
+
+test('ExifTool optical fields preserve display metadata and normalize numeric and formatted values', async t => {
+    const dir = fixture(t);
+    const file = path.join(dir, 'shot.jpg');
+    fs.writeFileSync(file, '');
+    const daemon = new ExiftoolDaemon({ app: {} });
+    daemon.ready = true;
+    const service = createPhotoMetadataService({ exiftoolDaemon: daemon });
+    let item = {
+        DateTimeOriginal: '2026:12:20 14:10:00', Model: 'A7', LensModel: 'FE 85mm', ImageWidth: 6000,
+        ImageHeight: 4000, FileSize: '28 MB', MIMEType: 'image/jpeg', FNumber: 1.4, ExposureTime: '1/1000',
+        ISO: '400', FocalLength: '85.0 mm', FocalLengthIn35mmFormat: 85, ExposureCompensation: '+1/3',
+        WhiteBalance: 'Auto', ColorSpace: 'sRGB',
+    };
+    let args;
+    daemon.execute = async flags => { args = flags; return JSON.stringify([item]); };
+    const { metadata } = await service.getMetadata(file);
+    for (const field of Object.keys(item)) assert.ok(args.includes('-' + field));
+    assert.deepEqual(metadata, {
+        capturedAt: item.DateTimeOriginal, camera: 'A7', lens: 'FE 85mm', width: 6000, height: 4000,
+        fileSize: '28 MB', mimeType: 'image/jpeg', aperture: 'f/1.4', shutterSpeed: '1/1000s', iso: 400,
+        focalLength: '85mm', focalLength35mm: '85mm', exposureBias: '+0.3 EV', whiteBalance: 'Auto', colorSpace: 'sRGB',
+    });
+    item = { FNumber: 4, ExposureTime: 0.5, ExposureCompensation: '-2/3 EV' };
+    const next = (await service.getMetadata(file)).metadata;
+    assert.equal(next.aperture, 'f/4');
+    assert.equal(next.shutterSpeed, '0.5s');
+    assert.equal(next.exposureBias, '-0.7 EV');
+    item = { ExposureCompensation: 0, ExposureTime: 0.001 };
+    const numeric = await daemon.getMetadata(file);
+    assert.equal(numeric.exposureBias, '0 EV');
+    assert.equal(numeric.shutterSpeed, '1/1000s');
+    item = {};
+    const empty = (await service.getMetadata(file)).metadata;
+    for (const key of ['aperture', 'shutterSpeed', 'iso', 'focalLength', 'focalLength35mm', 'exposureBias', 'whiteBalance', 'colorSpace']) {
+        assert.equal(empty[key], null);
+    }
+});
+
+test('project metadata updates are atomic, scoped to name/type, and retain the last open project', t => {
+    const root = fixture(t);
+    const app = { getPath: () => root };
+    const store = createProjectStateStore({ app });
+    const original = { projectMeta: { name: 'old', type: 'other', path: '/a', photoCount: 1 },
+        scanResults: [{ fileName: 'a.jpg' }], overrides: { 'a.jpg': 'keep' } };
+    store.saveProjectState('/a', original);
+    store.saveProjectState('/b', { name: 'legacy', photoCount: 4 });
+    const result = store.updateProjectMeta('/a', {
+        name: '  年会  ', type: 'event', path: '/bad', photoCount: 0, scanResults: [], overrides: {},
+    });
+    assert.equal(result.success, true);
+    const fresh = createProjectStateStore({ app });
+    const saved = fresh.getProjectState('/a');
+    assert.deepEqual(saved.projectMeta, { ...original.projectMeta, name: '年会', type: 'event',
+        updatedAt: saved.updatedAt, directoryExists: false });
+    assert.ok(Number.isFinite(Date.parse(saved.updatedAt)));
+    assert.deepEqual(saved.scanResults, original.scanResults);
+    assert.deepEqual(saved.overrides, original.overrides);
+    assert.equal(fresh.getAppState().recentProjectPath, '/b');
+    assert.equal(store.updateProjectMeta('/a', { name: ' ', type: 'other' }).success, false);
+    assert.equal(store.updateProjectMeta('constructor', { name: 'bad' }).success, false);
+    assert.deepEqual(fresh.getProjectState('/a'), saved);
+    store.updateProjectMeta('/b', { name: 'renamed' });
+    assert.equal(fresh.getProjectState('/b').name, 'renamed');
+    const broken = createProjectStateStore({ app, fsModule: { ...fs, renameSync() { throw new Error('rename failed'); } } });
+    assert.throws(() => broken.updateProjectMeta('/a', { name: 'lost' }), /rename failed/);
+    assert.deepEqual(broken.getProjectState('/a'), saved);
+    assert.deepEqual(fs.readdirSync(root), ['project-state.json']);
+});
+
+test('paired export is bidirectional, deduplicated, and writes an escaped UTF-8 BOM manifest', async t => {
+    const source = fixture(t);
+    const outputDir = path.join(source, 'selected');
+    const files = ['A.JPG', 'a.ARW', 'A.dng', 'B.nef', 'b.jpeg', 'C.png'];
+    for (const file of [...files, 'A.xmp', 'D.jpg']) fs.writeFileSync(path.join(source, file), file);
+    fs.mkdirSync(path.join(source, 'B.cr3'));
+    const options = { outputDir, includePairedFiles: true, writeManifest: true, manifestRows: [
+        { fileName: 'A.JPG', verdict: 'keep', rating: 0, score: 95, capturedAt: '2026-12-22', reason: '清晰,"好"\n保留' },
+        { fileName: 'B.nef', score: 0 },
+    ] };
+    const queue = createExportQueue();
+    const selected = ['A.JPG', 'A.JPG', 'A.dng', 'B.nef', 'C.png'];
+    const res = await queue.copyFiles(source, selected, options);
+    assert.deepEqual(res.failed, []);
+    assert.equal(res.skippedCount, 0);
+    assert.equal(res.copied, files.length);
+    assert.equal(res.pairedCopied, 2);
+    for (const file of files) assert.equal(fs.readFileSync(path.join(outputDir, file), 'utf8'), file);
+    assert.equal(res.manifestPath, path.join(outputDir, 'VisionCull_Manifest.csv'));
+    assert.deepEqual(fs.readdirSync(outputDir).sort(), [...files, 'VisionCull_Manifest.csv'].sort());
+    const expected = '\uFEFFfileName,verdict,rating,score,capturedAt,reason\r\n' +
+        'A.JPG,keep,0,95,2026-12-22,"清晰,""好""\n保留"\r\nB.nef,,,0,,\r\n';
+    assert.equal(fs.readFileSync(res.manifestPath, 'utf8'), expected);
+    options.manifestRows = [];
+    const repeat = await queue.copyFiles(source, selected, options);
+    assert.equal(repeat.pairedCopied, 0);
+    assert.equal(repeat.skippedCount, files.length + 1);
+    assert.equal(fs.readFileSync(res.manifestPath, 'utf8'), expected);
+    const legacy = await queue.copyFiles(source, ['A.JPG'], { strategy: 'project-output' });
+    assert.deepEqual(fs.readdirSync(legacy.outputDir), ['A.JPG']);
+    assert.deepEqual(legacy, { success: true, copied: 1, skipped: [], skippedCount: 0, failed: [], outputDir: legacy.outputDir });
+});
+
+// Exercise the real line protocol with controllable child lifetimes and response order.
+function scanFixture(t, { extension = 'jpg', extractPreview, onRequest = ({ reply }) => reply(), photoTimeoutMs = 1000 } = {}) {
+    const dir = fixture(t);
+    const bin = path.join(dir, '.venv', 'bin');
+    fs.mkdirSync(bin, { recursive: true });
+    fs.writeFileSync(path.join(bin, 'python3'), '');
+    const files = Array.from({ length: 8 }, (_, i) => `frame${i}.${extension}`);
+    for (const file of files) fs.writeFileSync(path.join(dir, file), 'frame');
+    const children = [], events = [], requests = [];
+    function spawnProcess() {
+        const child = new EventEmitter();
+        children.push(child);
+        child.stdout = new EventEmitter();
+        child.stderr = new EventEmitter();
+        child.stdin = new EventEmitter();
+        child.kill = signal => { child.killed = signal; child.emit('close', null); };
+        child.stdin.end = () => { child.ended = true; child.emit('close', 0); };
+        child.stdin.write = line => {
+            const payload = JSON.parse(line);
+            const reply = (data = {}) => child.stdout.emit('data', JSON.stringify({
+                req_id: payload.req_id, verdict: 'keep', ...data,
+            }) + '\n');
+            const request = { payload, child, reply };
+            requests.push(request);
+            onRequest(request, requests);
+        };
+        queueMicrotask(() => child.stdout.emit('data', 'READY\n'));
+        return child;
+    }
+    const service = createProcessService({
+        app: {}, appDir: dir, spawnProcess, photoTimeoutMs, startupTimeoutMs: 1000,
+        cacheService: { ensureCacheDir: () => dir }, exiftoolDaemon: { extractPreview },
+    });
+    const run = options => service.runProcess({
+        taskId: 'test', targetPath: dir, sendUpdate: event => events.push(event), ...options,
+    });
+    t.after(() => service.cancelProcess());
+    return { dir, files, events, children, requests, run, cancel: service.cancelProcess };
+}
+
+test('workers overlap, keep RAW extraction serial, and replace only the failed analyzer', async t => {
+    let extracting = 0, peak = 0;
+    const focus = { verdict: 'pass', score: 251.25, threshold: 200, method: 'scene_global' };
+    const histogram = { r: [100], g: [20], b: [0], luma: [50] };
+    const scan = scanFixture(t, {
+        extension: 'ARW',
+        async extractPreview(file) {
+            peak = Math.max(peak, ++extracting);
+            await wait(1);
+            extracting--;
+            return file + '.jpg';
+        },
+        onRequest({ reply }, requests) {
+            if (requests.length === 1) return;
+            if (requests.length === 2) return reply({ verdict: 'failed', reason: 'bad image' });
+            if (requests.length === 3) requests[0].reply({ focus, histogram });
+            reply();
+        },
+    });
+    await scan.run({ workerCount: 2 });
+    assert.equal(peak, 1);
+    const { events, children, requests, files } = scan;
+    assert.equal(children.length, 3);
+    assert.notEqual(requests[0].child, requests[1].child);
+    assert.equal(requests[1].child.killed, 'SIGKILL');
+    assert.equal(requests[2].child, children[2]);
+    assert.ok(children[0].ended && children[2].ended);
+    assert.ok(events.every(e => e.taskId === 'test' && e.projectPath === scan.dir));
+    assert.equal(events.at(-1).type, 'done');
+    const progress = events.filter(e => e.type === 'progress');
+    assert.deepEqual(progress.map(e => e.current), files.map((_, i) => i + 1));
+    assert.ok(progress.every(e => e.total === files.length && e.previewPath === e.originalPath + '.jpg'));
+    assert.deepEqual(progress.map(e => e.fileName).sort(), files);
+    assert.equal(progress[0].fileName, path.basename(requests[1].payload.file, '.jpg'));
+    assert.deepEqual(progress.filter(e => e.verdict === 'failed'), [progress[0]]);
+    assert.equal(progress[0].reason, 'bad image');
+    const first = progress.find(e => e.previewPath === requests[0].payload.file);
+    assert.deepEqual(first.focus, focus);
+    assert.deepEqual(first.histogram, histogram);
+});
+
+test('a timeout and a child crash each fail one frame without cancelling the scan', async t => {
+    const scan = scanFixture(t, {
+        photoTimeoutMs: 40,
+        onRequest({ child, reply }, requests) {
+            if (requests.length === 1) return;
+            if (requests.length === 2) return child.emit('close', 1);
+            reply();
+        },
+    });
+    await scan.run({ workerCount: 2 });
+    const progress = scan.events.filter(e => e.type === 'progress');
+    assert.equal(progress.length, scan.files.length);
+    assert.equal(progress.filter(e => e.verdict === 'keep').length, scan.files.length - 2);
+    assert.ok(progress.some(e => e.verdict === 'failed' && /超时/.test(e.reason)));
+    assert.ok(progress.some(e => e.verdict === 'failed' && /异常退出/.test(e.reason)));
+    assert.equal(scan.requests[0].child.killed, 'SIGKILL');
+    assert.equal(scan.events.at(-1).type, 'done');
+});
+
+test('cancelling aborts every in-flight child and ignores late responses', async t => {
+    const scan = scanFixture(t, {
+        onRequest(_, requests) {
+            if (requests.length === 3) scan.cancel();
+        },
+    });
+    await scan.run({ workerCount: 3 });
+    for (const request of scan.requests) request.reply();
+    assert.equal(scan.children.length, 3);
+    assert.ok(scan.children.every(child => child.killed === 'SIGKILL'));
+    assert.deepEqual(scan.events.map(e => e.type), ['start', 'cancelled']);
+});
+
+test('targeted full-face inspection keeps completed frames and stops pending work on cancel', async t => {
+    const onlyFiles = ['frame1.jpg', 'frame4.jpg', 'frame6.jpg'];
+    const scan = scanFixture(t, {
+        onRequest({ reply }, requests) {
+            if (requests.length === 2) return scan.cancel();
+            reply({
+                faces: Array.from({ length: 18 }, (_, i) => ({ index: i + 1 })),
+                face_coverage: { detected_total: 18, inspected_count: 18, uninspected_count: 0, truncated: false },
+                uninspected_faces: [],
+            });
+        },
+    });
+    await scan.run({ onlyFiles, inspectAllFaces: true });
+    assert.equal(scan.events[0].total, onlyFiles.length);
+    assert.equal(scan.requests.length, 2);
+    for (const { payload } of scan.requests) {
+        assert.ok(onlyFiles.includes(path.basename(payload.file)));
+        assert.equal(payload.inspect_all_faces, true);
+    }
+    assert.equal(scan.requests[1].child.killed, 'SIGKILL');
+    scan.requests[1].reply();
+    assert.deepEqual(scan.events.map(e => e.type), ['start', 'progress', 'cancelled']);
+    const completed = scan.events[1];
+    assert.equal(completed.fileName, path.basename(scan.requests[0].payload.file));
+    assert.equal(completed.faceCoverage.inspectedCount, 18);
+    assert.equal(completed.faces.length, 18);
+    assert.deepEqual(completed.uninspectedFaces, []);
+});
+
+test('cancelling releases all blocked RAW consumers and clamps the pool to six', { timeout: 2000 }, async t => {
+    const scan = scanFixture(t, {
+        extension: 'CR3',
+        extractPreview() {
+            queueMicrotask(scan.cancel);
+            return new Promise(() => {});
+        },
+    });
+    await scan.run({ workerCount: 99 });
+    assert.equal(scan.children.length, 6);
+    assert.ok(scan.children.every(child => child.killed === 'SIGKILL'));
+    assert.deepEqual(scan.events.map(e => e.type), ['start', 'extracting', 'cancelled']);
+});
+
+test('incremental scans intersect onlyFiles with the directory and keep small batches serial', async t => {
+    const scan = scanFixture(t);
+    fs.writeFileSync(path.join(scan.dir, 'frame0.ARW'), 'paired raw');
+    await scan.run({ workerCount: 5, onlyFiles: ['frame0.jpg', 'frame4.jpg', 'frame0.jpg', '../other.jpg'] });
+    assert.equal(scan.children.length, 1);
+    assert.equal(scan.events[0].total, 2);
+    assert.deepEqual(scan.requests.map(r => path.basename(r.payload.file)).sort(), ['frame0.jpg', 'frame4.jpg']);
+    assert.ok(scan.requests.every(r => !('inspect_all_faces' in r.payload)));
+    await scan.run({ onlyFiles: [] });
+    assert.equal(scan.children.length, 1);
+    assert.equal(scan.events.at(-2).total, 0);
+    assert.equal(scan.events.at(-1).type, 'done');
+});
+
+test('worker defaults and environment override respect explicit scan options', async t => {
+    const original = process.env.VISIONCULL_WORKERS;
+    t.after(() => {
+        if (original === undefined) delete process.env.VISIONCULL_WORKERS;
+        else process.env.VISIONCULL_WORKERS = original;
+    });
+    delete process.env.VISIONCULL_WORKERS;
+    const scan = scanFixture(t);
+    await scan.run();
+    const count = Math.min(Math.max(2, Math.floor(os.cpus().length / 2)), 4);
+    assert.equal(scan.children.length, count);
+    process.env.VISIONCULL_WORKERS = '3';
+    await scan.run();
+    assert.equal(scan.children.length, count + 3);
+    await scan.run({ workerCount: 0 });
+    assert.equal(scan.children.length, count + 4);
+});
+
+test('copy dry-run isolates 80/12/5 and empty scopes without creating output', t => {
+    const dir = fixture(t);
+    const service = createExportService();
+    const names = Array.from({ length: 80 }, (_, i) => 'photo-' + i + '.JPG');
+    for (const name of names) fs.writeFileSync(path.join(dir, name), name);
+    for (const size of [80, 12, 5, 0]) {
+        const selected = names.slice(0, size);
+        const outputDir = path.join(dir, 'export-' + size);
+        const plan = service.planCopyExport(dir, selected, { outputDir });
+        assert.equal(plan.success, true);
+        assert.equal(plan.summary.totalFiles, size);
+        assert.equal(plan.summary.willCopyCount, size);
+        assert.deepEqual(plan.entries.map(e => e.fileName), selected);
+        assert.equal(fs.existsSync(outputDir), false);
+        assert.equal(service.executeCopyPlan(plan).copied, size);
+        if (size) assert.deepEqual(fs.readdirSync(outputDir).sort(), [...selected].sort());
+        else assert.equal(fs.existsSync(outputDir), false);
+    }
+});
+
+test('pair conflicts require explicit inclusion, and selected pairs are always primary', t => {
+    const dir = fixture(t);
+    const service = createExportService();
+    const names = ['A.JPG', 'A.ARW', 'B.NEF', 'B.jpeg', 'C.JPG', 'C.ARW', 'C.DNG', 'D.JPG'];
+    for (const name of names) fs.writeFileSync(path.join(dir, name), name);
+    const items = [{ fileName: 'A.JPG', verdict: 'keep', manualLocked: true }, 'A.JPG', 'B.NEF', 'C.JPG', 'D.JPG'];
+    const options = {
+        includePairedFiles: true, strategy: 'project-output',
+        verdictsByFile: { 'A.ARW': 'reject', 'B.jpeg': 'review' }, manualLockedByFile: { 'B.jpeg': true },
+    };
+    const plan = service.planCopyExport(dir, items, options);
+    assert.deepEqual(plan.summary, { primaryCount: 4, pairedCount: 0, totalFiles: 4, willCopyCount: 4,
+        willSkipExistsCount: 0, conflictCount: 4, missingSourceCount: 0 });
+    assert.deepEqual(plan.unmatchedPrimaryFiles, ['D.JPG']);
+    assert.ok(plan.conflicts.every(e => !e.included && e.action === 'conflict' && e.conflictDetail));
+    assert.deepEqual(Object.fromEntries(plan.conflicts.map(e => [e.fileName, e.conflictReason])), {
+        'A.ARW': 'paired_rejected', 'B.jpeg': 'manual_conflict', 'C.ARW': 'multiple_raw_pairs', 'C.DNG': 'multiple_raw_pairs',
+    });
+    const confirmed = service.planCopyExport(dir, items, { ...options,
+        pairedDecisions: { 'A.ARW': 'include', 'B.jpeg': 'include', 'C.DNG': 'include', 'C.ARW': 'exclude' } });
+    assert.equal(confirmed.summary.pairedCount, 3);
+    assert.equal(confirmed.summary.willCopyCount, 7);
+    assert.ok(confirmed.entries.filter(e => e.included).every(e => e.action === 'copy'));
+    const both = service.planCopyExport(dir, ['A.ARW', 'A.JPG'], options);
+    assert.equal(both.summary.primaryCount, 2);
+    assert.equal(both.summary.pairedCount, 0);
+    assert.ok(both.entries.every(e => e.included && e.role === 'primary' && e.pairedWith === null));
+    assert.equal(service.planCopyExport(dir, ['A.JPG']).entries.length, 1);
+    assert.deepEqual(fs.readdirSync(dir).sort(), names.sort());
+    assert.equal(service.executeCopyPlan(confirmed).pairedCopied, 3);
+    assert.equal(fs.existsSync(path.join(plan.outputDir, 'C.ARW')), false);
+});
+
+test('locked copy plan reports actual files, isolates CSV errors and retries only the failed target', t => {
+    const dir = fixture(t);
+    const service = createExportService();
+    const outputDir = path.join(dir, 'selected');
+    fs.mkdirSync(outputDir);
+    for (const name of ['A.JPG', 'A.ARW', 'B.JPG', 'C.JPG']) fs.writeFileSync(path.join(dir, name), name);
+    fs.writeFileSync(path.join(outputDir, 'B.JPG'), 'existing');
+    const plan = service.planCopyExport(dir, ['A.JPG', 'B.JPG', 'C.JPG'], { outputDir, includePairedFiles: true });
+    assert.equal(plan.summary.willSkipExistsCount, 1);
+    assert.equal(plan.summary.willCopyCount, 3);
+    assert.deepEqual(fs.readdirSync(outputDir), ['B.JPG']);
+    fs.unlinkSync(path.join(dir, 'C.JPG'));
+    fs.writeFileSync(path.join(dir, 'C.NEF'), 'late pair');
+    assert.equal(service.planCopyExport(dir, ['C.JPG']).summary.missingSourceCount, 1);
+    fs.mkdirSync(path.join(outputDir, 'VisionCull_Manifest.csv'));
+    const batch = service.executeCopyPlan(plan, { writePlanManifest: true, manifestRows: [{ fileName: 'A.JPG' }] });
+    assert.equal(batch.directoryUnavailable, false);
+    assert.deepEqual([batch.totalTargets, batch.copied, batch.pairedCopied, batch.skippedExists, batch.failedCount], [4, 2, 1, 1, 1]);
+    assert.ok(batch.planManifest.requested && !batch.planManifest.success && batch.planManifest.error);
+    assert.deepEqual(batch.items.map(i => [i.fileName, i.status, i.pairedWith]), [
+        ['A.JPG', 'copied', null], ['A.ARW', 'copied', 'A.JPG'], ['B.JPG', 'skipped_exists', null], ['C.JPG', 'failed', null],
+    ]);
+    assert.equal(batch.items.at(-1).reason, '找不到源文件');
+    assert.equal(fs.readFileSync(path.join(outputDir, 'B.JPG'), 'utf8'), 'existing');
+    fs.writeFileSync(path.join(dir, 'C.JPG'), 'restored');
+    const retry = service.executeCopyPlan(plan, { retryFileNames: ['C.JPG'] });
+    assert.equal(retry.copied, 1);
+    assert.deepEqual(retry.items.map(i => i.fileName), ['C.JPG']);
+    assert.equal(fs.existsSync(path.join(outputDir, 'C.NEF')), false);
+    assert.equal(service.executeCopyPlan(plan, { retryFileNames: [] }).totalTargets, 0);
+    assert.equal(service.executeCopyPlan(plan).skippedExists, 4);
+    const blocked = service.executeCopyPlan({ ...plan, outputDir: path.join(dir, 'B.JPG') });
+    assert.ok(!blocked.success && blocked.directoryUnavailable && blocked.error);
+    assert.deepEqual(blocked.items, []);
+
+    const failedSave = service.saveExecutionManifest(path.join(dir, 'B.JPG'), batch);
+    assert.equal(failedSave.success, false);
+    const saved = service.saveExecutionManifest(outputDir, batch);
+    assert.equal(saved.success, true);
+    assert.equal(saved.path, path.join(outputDir, 'VisionCull_Execution_' + batch.batchId + '.csv'));
+    const csv = fs.readFileSync(saved.path, 'utf8').trim().split('\r\n');
+    assert.equal(csv[0], 'batchId,executedAt,fileName,role,pairedWith,targetPath,status,reason');
+    assert.equal(csv.length, 5);
+    assert.equal(csv[2], [batch.batchId, batch.executedAt, 'A.ARW', 'paired', 'A.JPG',
+        path.join(outputDir, 'A.ARW'), 'copied', ''].join(','));
+    assert.match(csv[4], /C.JPG,primary,.*failed,找不到源文件/);
+    assert.equal(service.saveExecutionManifest(outputDir, batch, { overwrite: true }).success, true);
+    assert.equal(fs.readFileSync(path.join(outputDir, 'C.JPG'), 'utf8'), 'restored');
+});
+
+test('overwrite protects late targets and unavailable directories never produce per-file failures', t => {
+    const dir = fixture(t);
+    const outputDir = path.join(dir, 'out');
+    const service = createExportService();
+    fs.mkdirSync(outputDir);
+    for (const name of ['A.JPG', 'B.JPG']) fs.writeFileSync(path.join(dir, name), 'new');
+    fs.writeFileSync(path.join(outputDir, 'A.JPG'), 'original');
+    const plan = service.planCopyExport(dir, ['A.JPG', 'B.JPG'], { outputDir, overwrite: true });
+    assert.equal(plan.summary.willCopyCount, 2);
+    fs.writeFileSync(path.join(outputDir, 'B.JPG'), 'late');
+    const result = service.executeCopyPlan(plan);
+    assert.deepEqual(result.items.map(i => i.status), ['copied', 'skipped_exists']);
+    assert.equal(fs.readFileSync(path.join(outputDir, 'A.JPG'), 'utf8'), 'new');
+    assert.equal(fs.readFileSync(path.join(outputDir, 'B.JPG'), 'utf8'), 'late');
+    const denied = createExportService({ fsModule: { ...fs, accessSync() { throw new Error('read only'); } } });
+    assert.deepEqual(denied.executeCopyPlan(plan), { success: false, directoryUnavailable: true, error: 'read only', items: [] });
+    const invalid = service.planCopyExport(dir, ['A.JPG'], { outputDir: path.join(dir, 'A.JPG') });
+    assert.equal(invalid.directoryUnavailable, true);
+    assert.equal(service.planCopyExport(dir, ['../escape.JPG'], { outputDir }).success, false);
+});
+
+test('missing paired RAW retries without bringing back the successful primary or rewriting the plan manifest', t => {
+    const dir = fixture(t);
+    const service = createExportService();
+    for (const name of ['A.JPG', 'A.CR3']) fs.writeFileSync(path.join(dir, name), name);
+    const plan = service.planCopyExport(dir, ['A.JPG'], { strategy: 'project-output', includePairedFiles: true });
+    fs.unlinkSync(path.join(dir, 'A.CR3'));
+    const batch = service.executeCopyPlan(plan, { writePlanManifest: true, manifestRows: [{ fileName: 'A.JPG' }] });
+    assert.equal(batch.planManifest.success, true);
+    assert.match(fs.readFileSync(batch.planManifest.path, 'utf8'), /A.JPG/);
+    assert.equal(batch.failedCount, 1);
+    fs.writeFileSync(path.join(dir, 'A.CR3'), 'RAW');
+    const retry = service.executeCopyPlan(plan, { retryFileNames: ['A.CR3'] });
+    assert.equal(retry.totalTargets, 1);
+    assert.equal(retry.pairedCopied, 1);
+    assert.equal(retry.items[0].pairedWith, 'A.JPG');
+    assert.equal(retry.planManifest.requested, false);
+});
+
+test('XMP plan only adopts in-scope verdicts and warns about unselected siblings without writing', t => {
+    const dir = fixture(t);
+    const service = createExportService();
+    const jpg = { fileName: 'A.JPG', verdict: 'keep', rating: 5, tags: ['获选'] };
+    const raw = { fileName: 'A.ARW', verdict: 'reject', rating: 1 };
+    for (const file of [jpg, raw]) fs.writeFileSync(path.join(dir, file.fileName), '');
+    const plan = service.planXmpExport(dir, [jpg], { allProjectFiles: ['A.JPG', 'A.DNG', 'B.CR3'] });
+    assert.deepEqual(plan.entries[0].affectsUnselectedFiles.sort(), ['A.ARW', 'A.DNG']);
+    assert.equal(plan.entries[0].adoptedFormat, 'jpg');
+    assert.equal(plan.entries[0].sourceFileName, 'A.JPG');
+    assert.equal(plan.entries[0].existsOnDisk, false);
+    assert.equal(plan.summary.willCreateCount, 1);
+    const both = service.planXmpExport(dir, [jpg, raw, { fileName: 'B.JPG', verdict: 'failed' }]);
+    assert.deepEqual(both.summary, { matchedPhotos: 2, uniqueXmpCount: 1, willCreateCount: 1,
+        willMergeCount: 0, willSkipExistsCount: 0, unsafeMergeCount: 0, dedupedCount: 1 });
+    assert.equal(both.entries[0].adoptedFormat, 'raw');
+    assert.deepEqual(both.entries[0].dedupedFiles, ['A.JPG']);
+    assert.deepEqual(both.entries[0].affectsUnselectedFiles, []);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['A.ARW', 'A.JPG']);
+    const sidecar = path.join(dir, 'A.xmp');
+    assert.equal(service.executeXmpPlan(dir, [jpg]).created, 1);
+    const content = fs.readFileSync(sidecar, 'utf8');
+    assert.match(content, /<xmp:Rating>5</);
+    assert.match(content, /<xmp:Label>Green</);
+    assert.match(content, /获选/);
+    assert.equal(service.planXmpExport(dir, [raw]).entries[0].action, 'skip_exists');
+    assert.equal(service.executeXmpPlan(dir, [raw]).skippedExists, 1);
+    assert.equal(fs.readFileSync(sidecar, 'utf8'), content);
+    const combined = service.executeXmpPlan(dir, [jpg, raw], { overwrite: true });
+    assert.deepEqual([combined.merged, combined.created, combined.deduped, combined.totalTargets], [1, 0, 1, 1]);
+    assert.match(fs.readFileSync(sidecar, 'utf8'), /<xmp:Rating>1</);
+});
+
+test('XMP merges preserve current edits and skip corrupt or non-editable structures byte for byte', t => {
+    const dir = fixture(t);
+    const service = createExportService();
+    const original = '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">' +
+        '<rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Exposure2012="+0.70" ' +
+        'xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="2"><crs:CropTop>0.17</crs:CropTop></rdf:Description></rdf:RDF>';
+    const corrupt = '<rdf:RDF><rdf:Description>broken';
+    const complex = original.replace('<crs:CropTop>', '<xmp:Label><rdf:Bag/></xmp:Label><crs:CropTop>');
+    const names = ['A', 'B', 'C', 'D'];
+    const results = names.map(name => ({ fileName: name + '.JPG', verdict: 'keep', rating: 4 }));
+    const sidecar = name => path.join(dir, name + '.xmp');
+    for (const [name, xml] of Object.entries({ A: original, B: corrupt, C: complex })) fs.writeFileSync(sidecar(name), xml);
+    const options = { overwrite: true };
+    const plan = service.planXmpExport(dir, results, options);
+    assert.deepEqual(plan.entries.map(e => [e.action, e.canSafelyMerge, e.existsOnDisk]), [
+        ['merge', true, true], ['skip_unsafe_merge', false, true], ['skip_unsafe_merge', false, true], ['create', true, false],
+    ]);
+    assert.equal(plan.summary.unsafeMergeCount, 2);
+    assert.equal(fs.readFileSync(sidecar('A'), 'utf8'), original);
+    fs.writeFileSync(sidecar('A'), original.replace('+0.70', '+1.35'));
+    const batch = service.executeXmpPlan(dir, results, options);
+    assert.deepEqual([batch.created, batch.merged, batch.skippedUnsafe, batch.failedCount, batch.totalTargets], [1, 1, 2, 0, 4]);
+    assert.deepEqual(batch.items.map(i => i.status), ['merged', 'skipped_unsafe', 'skipped_unsafe', 'created']);
+    const xml = fs.readFileSync(sidecar('A'), 'utf8');
+    assert.match(xml, /crs:Exposure2012="\+1.35"/);
+    assert.match(xml, /<crs:CropTop>0.17<\/crs:CropTop>/);
+    assert.match(xml, /xmp:Rating="4"/);
+    assert.equal(fs.readFileSync(sidecar('B'), 'utf8'), corrupt);
+    assert.equal(fs.readFileSync(sidecar('C'), 'utf8'), complex);
+    assert.deepEqual(fs.readdirSync(dir).sort(), names.map(n => n + '.xmp'));
+    const failing = createExportService({ fsModule: { ...fs, renameSync() { throw new Error('disk full'); } } });
+    const failed = failing.executeXmpPlan(dir, results, { overwrite: true, retryFileNames: ['A.JPG'] });
+    assert.equal(failed.failedCount, 1);
+    assert.equal(fs.readFileSync(sidecar('A'), 'utf8'), xml);
+    const retry = service.executeXmpPlan(dir, results, { overwrite: true, retryFileNames: ['A.xmp'] });
+    assert.equal(retry.merged, 1);
+    assert.deepEqual(retry.items.map(i => i.xmpFileName), ['A.xmp']);
+    assert.equal(service.executeXmpPlan(dir, results, { retryFileNames: [] }).totalTargets, 0);
+});
+
+test('onlyFiles delivers coverage, numbered unchecked boxes, RAW limitations and legacy unknowns', async t => {
+    const box = { index: 11, bounds: { x: 10, y: 20, width: 80, height: 60 }, confidence: 0.9, status: 'uninspected' };
+    const coverage = {
+        detected_total: 11, inspected_count: 10, uninspected_count: 1, uncertain_eye_count: 2, closed_eye_count: 1,
+        soft_face_count: 3, small_region_count: 4, truncated: true, max_faces_budget: 10, limitations: ['max_faces_budget_exceeded'],
+    };
+    const scan = scanFixture(t, {
+        extension: 'ARW', extractPreview: file => file + '.jpg',
+        onRequest({ reply }, requests) {
+            if (requests.length === 2) return reply({ faces: [{ eye_state: 'open' }] });
+            reply({ face_coverage: coverage, uninspected_faces: [box], faces: [{ index: 1 }] });
+        },
+    });
+    await scan.run({ onlyFiles: ['frame2.ARW', 'frame4.ARW'] });
+    const results = scan.events.filter(e => e.type === 'progress');
+    assert.deepEqual(results.map(e => e.fileName).sort(), ['frame2.ARW', 'frame4.ARW']);
+    assert.deepEqual(results[0].faceCoverage, {
+        detectedTotal: 11, inspectedCount: 10, uninspectedCount: 1, uncertainEyeCount: 2, closedEyeCount: 1,
+        softFaceCount: 3, smallRegionCount: 4, truncated: true, maxFacesBudget: 10,
+        limitations: ['max_faces_budget_exceeded', 'embedded_preview'],
+    });
+    assert.deepEqual(results[0].uninspectedFaces, [box]);
+    assert.equal(results[0].faces[0].index, 1);
+    assert.equal(results[1].faceCoverage, null);
+    assert.deepEqual(results[1].uninspectedFaces, []);
+    const jpg = scanFixture(t, { onRequest: ({ reply }) => reply({ isEmbeddedPreview: true,
+        face_coverage: { ...coverage, limitations: ['embedded_preview', 'embedded_preview'] } }) });
+    await jpg.run({ onlyFiles: ['frame0.jpg'] });
+    assert.deepEqual(jpg.events.find(e => e.type === 'progress').faceCoverage.limitations, ['embedded_preview']);
+});
+
+test('burst reviews persist across reopen and older saves but stay out of both project summary formats', t => {
+    const root = fixture(t);
+    const app = { getPath: () => root };
+    const store = createProjectStateStore({ app });
+    const burstReviews = { 'a.jpg|b.jpg': { files: ['b.jpg', 'a.jpg'], status: 'discarded', updatedAt: '2026-12-25T00:00:00Z' } };
+    const overrides = { 'a.jpg': 'reject', 'b.jpg': { verdict: 'reject', locked: true, source: 'group_review' } };
+    store.saveProjectState('/legacy', { name: 'legacy', burstReviews, overrides });
+    store.saveProjectState('/current', { projectMeta: { name: 'new' }, burstReviews, overrides });
+    store.saveProjectState('/current', { projectMeta: { name: 'new' }, scanResults: [], overrides });
+    const fresh = createProjectStateStore({ app });
+    for (const project of [...fresh.listProjects(), ...fresh.getAppState().projects]) {
+        assert.ok(!('burstReviews' in project) && !('overrides' in project));
+        assert.deepEqual(fresh.getProjectState(project.projectPath).burstReviews, burstReviews);
+        assert.deepEqual(fresh.getProjectState(project.projectPath).overrides, overrides);
+    }
+    fresh.saveProjectState('/current', { burstReviews: {} });
+    assert.deepEqual(store.getProjectState('/current').burstReviews, {});
+});
+
+test('analytics accepts typed aggregates only and drops sensitive fields, free text and unknown event names', t => {
+    const dir = fixture(t);
+    const analytics = createAnalyticsService({ app: { getPath: () => dir } });
+    const timestamp = '2026-12-25T00:00:00Z';
+    const safe = { event: 'export_batch_executed', timestamp, copied: 2, mode: 'copy', scope: 'selected',
+        failedCount: 1, skippedExists: 1, includePairedFiles: true, isRetry: false, durationMs: 23.5 };
+    analytics.track({ ...safe, fileName: 'secret.JPG', files: ['secret'], path: '/secret', sourcePath: '/secret',
+        targetPath: '/secret', outputDir: '/secret', faces: [{}], customer: 'secret', projectName: 'secret',
+        customerCount: 2, reason: 'secret', properties: { customer: 'secret', copied: ['secret'] } });
+    analytics.track({ event: 'burst_group_reviewed', timestamp, action: 'confirmed', groupSize: 4,
+        reasonCode: '/secret', scope: 'secret', durationMs: 'secret', keepCount: { projectName: 'secret' } });
+    analytics.track({ event: 'burst_keep_best_batch', timestamp, data: { eligibleGroups: 22, reviewGroups: 5, photo: 'secret' } });
+    analytics.track({ event: 'secret.JPG', count: 3 });
+    const entries = fs.readFileSync(path.join(dir, 'analytics.log'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(entries, [safe, { event: 'burst_group_reviewed', timestamp, action: 'confirmed', groupSize: 4 },
+        { event: 'burst_keep_best_batch', timestamp, data: { eligibleGroups: 22, reviewGroups: 5 } }]);
+});
+
+test('preload and IPC route targeted scans and all five export calls through the desktop queue', async t => {
+    const dir = fixture(t);
+    const require = createRequire(import.meta.url);
+    const handlers = new Map();
+    const electron = require.resolve('electron');
+    const saved = require.cache[electron];
+    const modules = ['../electron/preload', '../electron/ipc/register-process-ipc', '../electron/ipc/register-export-ipc'];
+    let api, request;
+    const register = (name, handler) => handlers.set(name, handler);
+    const invoke = (name, ...args) => handlers.get(name)({}, ...args);
+    require.cache[electron] = { exports: {
+        contextBridge: { exposeInMainWorld(name, value) { assert.equal(name, 'electronAPI'); api = value; } },
+        ipcMain: { on: register, handle: register }, ipcRenderer: { invoke, send: invoke },
+    } };
+    const queue = createExportQueue();
+    try {
+        require(modules[0]);
+        require(modules[1]).registerProcessIpc({ processService: { runProcess(options) { request = options; } } });
+        require(modules[2]).registerExportIpc({ exportService: queue });
+    } finally {
+        if (saved) require.cache[electron] = saved;
+        else delete require.cache[electron];
+        for (const file of modules) delete require.cache[require.resolve(file)];
+    }
+    await api.startProcess(dir, 200, 'all', {}, 'retry', { onlyFiles: ['B.JPG'], inspectAllFaces: true, workerCount: 99 });
+    assert.deepEqual(request.onlyFiles, ['B.JPG']);
+    assert.equal(request.inspectAllFaces, true);
+    assert.equal(request.taskId, 'retry');
+    assert.equal(request.workerCount, undefined);
+    await api.startProcess(dir, 200, 'all', {}, 'invalid', { inspectAllFaces: 'true' });
+    assert.equal(request.inspectAllFaces, false);
+    await api.startProcess(dir, 200, 'all', {}, 'legacy');
+    assert.equal(request.onlyFiles, undefined);
+    assert.equal(request.inspectAllFaces, false);
+    fs.writeFileSync(path.join(dir, 'A.JPG'), 'jpg');
+    const results = [{ fileName: 'A.JPG', verdict: 'keep' }];
+    const plan = await api.planCopyExport(dir, results, { strategy: 'project-output' });
+    assert.ok(plan.success && !fs.existsSync(plan.outputDir));
+    const copy = api.executeCopyPlan(plan);
+    const repeat = api.copyFiles(dir, ['A.JPG'], { outputDir: plan.outputDir });
+    await queue.idle();
+    const batch = await copy;
+    assert.equal(batch.copied, 1);
+    assert.equal((await repeat).skippedCount, 1);
+    const manifest = await api.saveExecutionManifest(plan.outputDir, batch);
+    assert.ok(fs.existsSync(manifest.path));
+    const xmp = await api.planXmpExport(dir, results);
+    assert.equal(xmp.summary.willCreateCount, 1);
+    const pending = api.executeXmpPlan(dir, results);
+    await queue.idle();
+    assert.ok(fs.existsSync(xmp.entries[0].xmpPath));
+    assert.equal((await pending).created, 1);
+});
+
+test('custom keybindings separate mac and win profiles, lock fixed presets, swap conflicts, and match events accurately', async () => {
+    const kb = await import('../src/shared/shortcuts/keybindings.js');
+    const mac = kb.resolveKeybindings('lightroom', 'mac', {});
+    const win = kb.resolveKeybindings('lightroom', 'win', {});
+    assert.equal(mac.editable, false);
+    assert.equal(mac.bindings.undo, 'Meta+Z');
+    assert.equal(win.bindings.undo, 'Ctrl+Z');
+    assert.equal(kb.formatBindingText(mac.bindings.undo, 'mac'), '⌘Z');
+    assert.equal(kb.formatBindingText(win.bindings.undo, 'win'), 'Ctrl+Z');
+    assert.equal(kb.matchesBinding({ key: 'z', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false }, mac.bindings.undo), true);
+    assert.equal(kb.matchesBinding({ key: 'z', metaKey: false, ctrlKey: true, altKey: false, shiftKey: false }, win.bindings.undo), true);
+
+    // Fixed presets reject direct rebinding
+    const lockedAttempt = kb.applyKeyRebind('keep', 'U', { scheme: 'lightroom', platform: 'mac', customKeybindings: { mac: {}, win: {} } });
+    assert.equal(lockedAttempt.changed, false);
+    assert.equal(lockedAttempt.locked, true);
+
+    // Custom scheme defaults to Lightroom standard and allows free rebinding with conflict swap per platform
+    const rebound = kb.applyKeyRebind('keep', 'U', { scheme: 'custom', platform: 'mac', customKeybindings: { mac: {}, win: {} } });
+    assert.equal(rebound.changed, true);
+    assert.equal(rebound.swappedWith?.id, 'review');
+    const macCustom = kb.resolveKeybindings('custom', 'mac', rebound.nextCustomKeybindings);
+    const winCustom = kb.resolveKeybindings('custom', 'win', rebound.nextCustomKeybindings);
+    const macFixed = kb.resolveKeybindings('lightroom', 'mac', rebound.nextCustomKeybindings);
+    assert.equal(macCustom.editable, true);
+    assert.equal(macCustom.bindings.keep, 'U');
+    assert.equal(macCustom.bindings.review, 'P');
+    assert.equal(macCustom.isCustomized, true);
+    assert.equal(winCustom.bindings.keep, 'P');
+    assert.equal(winCustom.isCustomized, false);
+    // Fixed preset ignores custom overrides while preserving them for custom mode
+    assert.equal(macFixed.bindings.keep, 'P');
+    assert.equal(macFixed.isCustomized, false);
+
+    // Reserved keys rejected cleanly
+    assert.ok(kb.recordBindingFromEvent({ key: '3', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false }, 'mac').error);
+    assert.equal(kb.recordBindingFromEvent({ key: 'Escape' }, 'mac').cancel, true);
+});
+
+test('GitHub Releases updater compares semver, picks arch DMG/EXE, verifies SHA-256, and opens installer cleanly', async (t) => {
+    const req = createRequire(import.meta.url);
+    const crypto = req('crypto');
+    const {
+        compareSemver,
+        selectReleaseAsset,
+        createUpdateService,
+    } = req('../electron/services/update-service');
+
+    assert.equal(compareSemver('v1.6.0', '1.5.0'), 1);
+    assert.equal(compareSemver('1.5.0', 'v1.5.0'), 0);
+    assert.equal(compareSemver('1.5.0-beta.1', '1.5.0'), -1);
+    assert.equal(compareSemver('1.5.0', '1.4.9'), 1);
+
+    const assets = [
+        { name: 'VisionCull-Pro-1.6.0-macOS-arm64.dmg.blockmap', size: 100, browser_download_url: 'https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.6.0/VisionCull-Pro-1.6.0-macOS-arm64.dmg.blockmap' },
+        { name: 'VisionCull-Pro-1.6.0-macOS-arm64.dmg', size: 12, browser_download_url: 'https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.6.0/VisionCull-Pro-1.6.0-macOS-arm64.dmg' },
+        { name: 'VisionCull-Pro-1.6.0-Windows-x64.exe', size: 15, browser_download_url: 'https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.6.0/VisionCull-Pro-1.6.0-Windows-x64.exe' },
+    ];
+    assert.equal(selectReleaseAsset(assets, 'darwin', 'arm64')?.name, 'VisionCull-Pro-1.6.0-macOS-arm64.dmg');
+    assert.equal(selectReleaseAsset(assets, 'win32', 'x64')?.name, 'VisionCull-Pro-1.6.0-Windows-x64.exe');
+    assert.equal(selectReleaseAsset([assets[1]], 'darwin', 'x64'), null);
+
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'vc-updater-'));
+    t.after(() => fs.rmSync(userData, { recursive: true, force: true }));
+
+    const dmgBytes = Buffer.from('fake-dmg-payload-v1.6.0');
+    const dmgSha256 = crypto.createHash('sha256').update(dmgBytes).digest('hex');
+
+    let mode = '404';
+    const openedPaths = [];
+    const fetchMock = async (url) => {
+        if (mode === 'offline') throw new Error('network down');
+        if (mode === '404') return { status: 404, ok: false };
+        if (url.includes('/releases/latest')) {
+            return {
+                status: 200,
+                ok: true,
+                json: async () => ({
+                    tag_name: 'v1.6.0',
+                    name: 'VisionCull Pro 1.6.0',
+                    body: '新增自动更新与粉碎动效',
+                    published_at: '2026-12-25T05:00:00Z',
+                    html_url: 'https://github.com/YuChiHuaCheng/vision-cull-pro/releases/tag/v1.6.0',
+                    assets: [{
+                        name: 'VisionCull-Pro-1.6.0-macOS-arm64.dmg',
+                        size: dmgBytes.length,
+                        digest: `sha256:${mode === 'badhash' ? '0'.repeat(64) : dmgSha256}`,
+                        browser_download_url: 'https://github.com/YuChiHuaCheng/vision-cull-pro/releases/download/v1.6.0/VisionCull-Pro-1.6.0-macOS-arm64.dmg',
+                    }],
+                }),
+            };
+        }
+        return {
+            status: 200,
+            ok: true,
+            url: 'https://objects.githubusercontent.com/release-asset/VisionCull-Pro-1.6.0-macOS-arm64.dmg',
+            headers: new Headers({ 'content-length': String(dmgBytes.length) }),
+            body: new ReadableStream({
+                start(controller) {
+                    controller.enqueue(dmgBytes);
+                    controller.close();
+                },
+            }),
+        };
+    };
+
+    const updater = createUpdateService({
+        app: { getVersion: () => '1.5.0', getPath: () => userData },
+        shellModule: {
+            openPath: async (p) => { openedPaths.push(p); return ''; },
+            showItemInFolder: () => {},
+            openExternal: async () => {},
+        },
+        fetchImpl: fetchMock,
+        platform: 'darwin',
+        arch: 'arm64',
+    });
+
+    // 1. 404 (no GitHub Release yet) resolves cleanly to up-to-date
+    const noRelease = await updater.checkForUpdates({ manual: true });
+    assert.equal(noRelease.status, 'up-to-date');
+    assert.equal(noRelease.noReleaseYet, true);
+
+    // 2. Silent auto-check ignores network errors; manual check surfaces error
+    mode = 'offline';
+    assert.equal((await updater.checkForUpdates({ manual: false })).status, 'idle');
+    assert.equal((await updater.checkForUpdates({ manual: true })).status, 'error');
+
+    // 3. SHA-256 mismatch rejects download cleanly
+    mode = 'badhash';
+    const availBad = await updater.checkForUpdates({ manual: true });
+    assert.equal(availBad.status, 'available');
+    const failedDl = await updater.downloadUpdate();
+    assert.equal(failedDl.status, 'error');
+    assert.match(failedDl.error, /SHA-256/);
+
+    // 4. Valid release downloads, verifies SHA-256, caches file, and opens DMG
+    mode = 'ok';
+    const avail = await updater.checkForUpdates({ manual: true });
+    assert.equal(avail.status, 'available');
+    const done = await updater.downloadUpdate();
+    assert.equal(done.status, 'downloaded');
+    assert.ok(fs.existsSync(done.downloadedPath));
+    const opened = await updater.openDownloadedInstaller();
+    assert.equal(opened.success, true);
+    assert.equal(openedPaths[0], done.downloadedPath);
+
+    // 5. Re-checking when DMG is already cached jumps straight to downloaded
+    const cached = await updater.checkForUpdates({ manual: true });
+    assert.equal(cached.status, 'downloaded');
+});
+
+test('nested subfolders are scanned recursively, deduplicated per folder, indexed into a tree, and exported with subfolder structure + XMP', async (t) => {
+    const dir = fixture(t);
+    const out = fixture(t);
+    fs.mkdirSync(path.join(dir, '01_接亲'), { recursive: true });
+    fs.mkdirSync(path.join(dir, '02_仪式', '外景'), { recursive: true });
+    fs.mkdirSync(path.join(dir, '.hidden'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'VisionCull_Selected'), { recursive: true });
+
+    fs.writeFileSync(path.join(dir, 'root.jpg'), 'root');
+    fs.writeFileSync(path.join(dir, '01_接亲', 'IMG_0001.CR3'), 'raw-1');
+    fs.writeFileSync(path.join(dir, '01_接亲', 'IMG_0001.JPG'), 'jpg-1');
+    fs.writeFileSync(path.join(dir, '02_仪式', '外景', 'IMG_0001.JPG'), 'jpg-2');
+    fs.writeFileSync(path.join(dir, '.hidden', 'secret.jpg'), 'skip');
+    fs.writeFileSync(path.join(dir, 'VisionCull_Selected', 'exported.jpg'), 'skip');
+
+    // All-mode deduplicates RAW+JPEG within the same folder without colliding across folders
+    const allFiles = listImageFiles(fs, dir, 'all').sort();
+    assert.deepEqual(allFiles, [
+        '01_接亲/IMG_0001.CR3',
+        '02_仪式/外景/IMG_0001.JPG',
+        'root.jpg',
+    ]);
+
+    // Folder tree builds nested hierarchy accurately
+    const { buildFolderIndex, getFolderBreadcrumbs } = await import('../src/shared/results/folder-tree.js');
+    const tree = buildFolderIndex(allFiles);
+    assert.equal(tree.hasSubfolders, true);
+    assert.equal(tree.subfolderCount, 3);
+    assert.equal(tree.root.totalCount, 3);
+    assert.equal(tree.root.directCount, 1);
+    assert.equal(tree.byPath.get('02_仪式').totalCount, 1);
+    assert.equal(tree.byPath.get('02_仪式').directCount, 0);
+    assert.equal(tree.byPath.get('02_仪式/外景').directCount, 1);
+    assert.deepEqual(getFolderBreadcrumbs('02_仪式/外景'), [
+        { name: '02_仪式', path: '02_仪式' },
+        { name: '外景', path: '02_仪式/外景' },
+    ]);
+
+    // Export copy preserves nested folder paths and pairs RAW+JPEG inside the same subfolder only
+    const exportService = createExportService();
+    const copyPlan = exportService.planCopyExport(dir, ['01_接亲/IMG_0001.CR3', '02_仪式/外景/IMG_0001.JPG'], {
+        outputDir: out,
+        includePairedFiles: true,
+    });
+    assert.equal(copyPlan.success, true);
+    assert.equal(copyPlan.summary.primaryCount, 2);
+    assert.equal(copyPlan.summary.pairedCount, 1);
+    const copyBatch = exportService.executeCopyPlan(copyPlan);
+    assert.equal(copyBatch.copied, 3);
+    assert.ok(fs.existsSync(path.join(out, '01_接亲', 'IMG_0001.CR3')));
+    assert.ok(fs.existsSync(path.join(out, '01_接亲', 'IMG_0001.JPG')));
+    assert.ok(fs.existsSync(path.join(out, '02_仪式', '外景', 'IMG_0001.JPG')));
+
+    // Traversal attempts are still rejected strictly
+    const badPlan = exportService.planCopyExport(dir, ['../escape.jpg'], { outputDir: out });
+    assert.equal(badPlan.success, false);
+
+    // XMP writes alongside nested files in their own subfolder
+    const xmpPlan = exportService.planXmpExport(dir, [
+        { fileName: '01_接亲/IMG_0001.CR3', verdict: 'keep', rating: 5 },
+        { fileName: '02_仪式/外景/IMG_0001.JPG', verdict: 'keep', rating: 4 },
+    ]);
+    assert.equal(xmpPlan.success, true);
+    assert.equal(xmpPlan.summary.willCreateCount, 2);
+    const xmpBatch = exportService.executeXmpPlan(dir, [
+        { fileName: '01_接亲/IMG_0001.CR3', verdict: 'keep', rating: 5 },
+        { fileName: '02_仪式/外景/IMG_0001.JPG', verdict: 'keep', rating: 4 },
+    ]);
+    assert.equal(xmpBatch.created, 2);
+    assert.ok(fs.existsSync(path.join(dir, '01_接亲', 'IMG_0001.xmp')));
+    assert.ok(fs.existsSync(path.join(dir, '02_仪式', '外景', 'IMG_0001.xmp')));
+});
+
+test('multi-dimensional scoring separates sharp frontal portraits from back-of-head, blink, and soft frames', () => {
+    const normalExposure = { status: 'normal', severity: 'normal', needs_review: false, mean_luma: 122, shadow_clip: 0.04, highlight_clip: 0.01, near_black: 0, near_white: 0 };
+    const richHist = { luma: Array.from({ length: 64 }, (_, i) => (i >= 4 && i <= 58 ? 25 : 0)) };
+
+    const sharpOpen = computeMultiDimensionalScore({
+        verdict: 'keep',
+        threshold: 200,
+        quality: 900,
+        focus: { verdict: 'pass', score: 900, threshold: 200, method: 'face_min' },
+        exposure: normalExposure,
+        histogram: richHist,
+        faces: [{ area_ratio: 0.03, laplacian: 900, eye_state: 'open', eye_confidence: 0.96, landmark_confidence: 1, face_confidence: 0.94, bbox_norm: { x: 0.3, y: 0.2, w: 0.15, h: 0.2 } }],
+    });
+
+    const backOfHeadSharp = computeMultiDimensionalScore({
+        verdict: 'keep',
+        threshold: 200,
+        quality: 813,
+        focus: { verdict: 'pass', score: 813, threshold: 200, method: 'face_min' },
+        exposure: normalExposure,
+        histogram: richHist,
+        faces: [{ area_ratio: 0.0048, laplacian: 813, eye_state: 'uncertain', eye_confidence: 0, landmark_confidence: 0, face_confidence: 0.81, bbox_norm: { x: 0.4, y: 0.3, w: 0.046, h: 0.105 } }],
+    });
+
+    const subjectBlink = computeMultiDimensionalScore({
+        verdict: 'review',
+        threshold: 200,
+        quality: 1200,
+        focus: { verdict: 'pass', score: 1200, threshold: 200, method: 'face_min' },
+        exposure: normalExposure,
+        histogram: richHist,
+        faces: [{ area_ratio: 0.04, laplacian: 1200, eye_state: 'closed', eye_confidence: 0.95, landmark_confidence: 1, face_confidence: 0.95 }],
+    });
+
+    const severeBlur = computeMultiDimensionalScore({
+        verdict: 'reject',
+        threshold: 200,
+        quality: 12,
+        focus: { verdict: 'fail', score: 12, threshold: 200, method: 'face_min' },
+        exposure: normalExposure,
+        histogram: richHist,
+        faces: [{ area_ratio: 0.05, laplacian: 12, eye_state: 'open', eye_confidence: 0.9, landmark_confidence: 1, face_confidence: 0.9 }],
+    });
+
+    const cleanScene = computeMultiDimensionalScore({
+        verdict: 'keep',
+        threshold: 200,
+        quality: 500,
+        focus: { verdict: 'pass', score: 500, threshold: 200, method: 'scene_global' },
+        exposure: normalExposure,
+        histogram: richHist,
+        faces: [],
+    });
+
+    assert.equal(sharpOpen.scoreVersion, SCORE_VERSION);
+    assert.ok(sharpOpen.score >= 90, `expected sharp frontal portrait >= 90, got ${sharpOpen.score}`);
+    assert.ok(backOfHeadSharp.score <= 76, `expected back-of-head with no landmarks <= 76, got ${backOfHeadSharp.score}`);
+    assert.ok(sharpOpen.score - backOfHeadSharp.score >= 15, 'sharp frontal portrait should significantly outscore back-of-head');
+    assert.ok(subjectBlink.score <= 60, `expected closed-eye review <= 60, got ${subjectBlink.score}`);
+    assert.ok(severeBlur.score <= 28, `expected severe blur <= 28 via bottleneck gate, got ${severeBlur.score}`);
+    assert.equal(cleanScene.scoreBreakdown.mode, 'scene');
+    assert.equal(cleanScene.scoreBreakdown.dimensions.length, 3);
+    assert.equal(cleanScene.engineResults.find((e) => e.id === 'blink')?.skipped, true);
+
+    // Legacy local results upgrade transparently; synthetic/AI results stay untouched
+    const legacy = {
+        fileName: 'blurry_010.jpg',
+        verdict: 'keep',
+        score: 98,
+        sharpnessScore: 813,
+        focus: { verdict: 'pass', score: 813, threshold: 200, method: 'face_min' },
+        exposure: normalExposure,
+        faces: [{ area_ratio: 0.0048, laplacian: 813, eye_state: 'uncertain', eye_confidence: 0, landmark_confidence: 0, face_confidence: 0.81 }],
+        engineResults: [{ id: 'focus', score: 98, verdict: 'pass' }],
+    };
+    const upgraded = upgradeLegacyLocalResult(legacy);
+    assert.equal(upgraded.scoreVersion, SCORE_VERSION);
+    assert.ok(upgraded.score <= 76);
+
+    const aiOrMock = { fileName: 'A.JPG', verdict: 'keep', score: 95, engineResults: [{ id: 'gpt-4o', score: 95, verdict: 'pass' }] };
+    assert.equal(upgradeLegacyLocalResult(aiOrMock), aiOrMock);
 });

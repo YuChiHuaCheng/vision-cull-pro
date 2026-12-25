@@ -21,6 +21,14 @@ function createPhotoMetadataService({ exiftoolDaemon, fsModule = fs }) {
                         height: metadata.height || null,
                         fileSize: metadata.fileSize || `${(stats.size / (1024 * 1024)).toFixed(1)} MB`,
                         mimeType: metadata.mimeType || null,
+                        aperture: metadata.aperture ?? null,
+                        shutterSpeed: metadata.shutterSpeed ?? null,
+                        iso: metadata.iso ?? null,
+                        focalLength: metadata.focalLength ?? null,
+                        focalLength35mm: metadata.focalLength35mm ?? null,
+                        exposureBias: metadata.exposureBias ?? null,
+                        whiteBalance: metadata.whiteBalance ?? null,
+                        colorSpace: metadata.colorSpace ?? null,
                     },
                 };
             } catch (error) {

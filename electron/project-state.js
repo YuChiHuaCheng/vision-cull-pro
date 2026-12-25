@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { upgradeLegacyLocalResult } = require('./services/photo-scoring');
 
 const STORE_FILE = 'project-state.json';
 
@@ -87,7 +88,7 @@ function createProjectStateStore({ app, fsModule = fs, pathModule = path, onProj
     function summary(project) {
         const { projectPath, projectMeta, updatedAt, importedAt } = project;
         if (projectMeta) return withDirectoryStatus({ projectPath, projectMeta, updatedAt, importedAt });
-        const { scanResults, photoFiles, processedPhotos, overrides, photoMeta, ...legacy } = project;
+        const { scanResults, photoFiles, processedPhotos, overrides, photoMeta, burstReviews, ...legacy } = project;
         return withDirectoryStatus(legacy);
     }
 
@@ -128,7 +129,20 @@ function createProjectStateStore({ app, fsModule = fs, pathModule = path, onProj
         getProjectState(projectPath) {
             if (!projectPath) return null;
             const state = read();
-            return state.projects[projectPath] ? withDirectoryStatus(state.projects[projectPath]) : null;
+            const project = state.projects[projectPath];
+            if (!project) return null;
+            const withStatus = withDirectoryStatus(project);
+            if (!Array.isArray(withStatus.scanResults) || !withStatus.scanResults.length) {
+                return withStatus;
+            }
+            const defaultThreshold = Number(withStatus.preferences?.blurThreshold) || 200;
+            let upgraded = false;
+            const scanResults = withStatus.scanResults.map((entry) => {
+                const next = upgradeLegacyLocalResult(entry, defaultThreshold);
+                if (next !== entry) upgraded = true;
+                return next;
+            });
+            return upgraded ? { ...withStatus, scanResults } : withStatus;
         },
 
         saveProjectState(projectPath, projectState) {
@@ -139,13 +153,41 @@ function createProjectStateStore({ app, fsModule = fs, pathModule = path, onProj
             const previous = read();
             const state = { recentProjectPath: '', projects: { ...previous.projects } };
             state.recentProjectPath = projectPath;
+            const priorReviews = previous.projects[projectPath]?.burstReviews;
             state.projects[projectPath] = {
                 ...projectState,
+                ...(projectState.burstReviews == null && priorReviews && { burstReviews: priorReviews }),
                 projectPath,
                 updatedAt: new Date().toISOString(),
             };
             commit(state);
             return state.projects[projectPath];
+        },
+
+        updateProjectMeta(projectPath, patch = {}) {
+            const previous = read();
+            if (typeof projectPath !== 'string' || !Object.hasOwn(previous.projects, projectPath)) {
+                return { success: false, error: '项目不存在' };
+            }
+            const changes = {};
+            for (const key of ['name', 'type']) {
+                if (!patch || !Object.hasOwn(patch, key)) continue;
+                const value = patch[key];
+                if (typeof value !== 'string' || !value.trim() || /[\x00-\x1f\x7f]/.test(value)) {
+                    return { success: false, error: '无效的项目名称或拍摄类型' };
+                }
+                changes[key] = value.trim();
+            }
+            if (!Object.keys(changes).length) return { success: false, error: '未指定可更新字段' };
+
+            const original = previous.projects[projectPath];
+            const updatedAt = new Date().toISOString();
+            // Legacy projects keep their metadata at the top level.
+            const updated = original.projectMeta
+                ? { ...original, updatedAt, projectMeta: { ...original.projectMeta, ...changes, updatedAt } }
+                : { ...original, ...changes, updatedAt };
+            commit({ ...previous, projects: { ...previous.projects, [projectPath]: updated } });
+            return { success: true, updatedAt };
         },
 
         relinkProject(from, to, projectMeta, files) {

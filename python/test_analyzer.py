@@ -1,9 +1,13 @@
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 import cv2
 import numpy as np
 
-from analyzer import assess_exposure, apply_exposure_review, assess_photo, combine_eye_evidence, usable_face
+from analyzer import (assess_exposure, apply_exposure_review, assess_photo, combine_eye_evidence,
+                      compute_histogram, process_image, usable_face)
 
 
 def face(focus, state='open', area=0.1):
@@ -16,6 +20,109 @@ class CullingTests(unittest.TestCase):
         x = np.arange(512)
         self.target = np.tile(np.where(x % 64 < 32, 65, 190).astype(np.uint8), (512, 1))
         self.blurred = cv2.GaussianBlur(self.target, (0, 0), 5)
+
+    def analyze_boxes(self, detections, mesh=None, width=1200, **options):
+        pipeline = Mock(ready=True, reason='', landmark_model='mediapipe_face_mesh')
+        pipeline.detect_faces.return_value = detections
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / 'group.png'
+            image.write_bytes(cv2.imencode('.png', np.resize(self.target, (512, width)))[1].tobytes())
+            return process_image(str(image), 200, mesh, pipeline, include_faces=False, **options)
+
+    def test_face_budget_counts_and_numbering(self):
+        boxes = [dict(bounds=(i * 60, 10, i * 60 + 54, 64), confidence=0.87) for i in range(18)]
+        for count in (6, 10, 18):
+            inspected = min(count, 10)
+            eyes = [dict(eye_state=state, eye_center_norm={}, ear=None, eye_confidence=0,
+                         landmark_confidence=0, eye_results=[])
+                    for state in ['uncertain', 'uncertain', 'closed'] + ['open'] * (inspected - 3)]
+            with self.subTest(count=count), patch('analyzer.analyze_eye_state', side_effect=eyes) as analyze:
+                result = self.analyze_boxes(boxes[:count], mesh=object())
+                self.assertEqual(analyze.call_count, inspected)
+                faces = result['faces']
+                pending = result['uninspected_faces']
+                self.assertEqual([item['index'] for item in faces], list(range(1, inspected + 1)))
+                self.assertEqual(len(pending), count - inspected)
+                self.assertEqual([item['index'] for item in pending], list(range(11, count + 1)))
+                for i, item in enumerate(pending, 10):
+                    self.assertEqual(item, dict(index=i + 1, status='uninspected', confidence=0.87,
+                                                bounds=dict(x=i * 60, y=10, width=54, height=54)))
+                self.assertEqual(result['face_coverage'], {
+                    'detected_total': count, 'inspected_count': inspected, 'uninspected_count': count - inspected,
+                    'uncertain_eye_count': 2, 'closed_eye_count': 1,
+                    'soft_face_count': sum(f['is_blur'] for f in faces), 'small_region_count': 0,
+                    'truncated': count > 10, 'max_faces_budget': 10,
+                    'limitations': ['max_faces_budget_exceeded'] if count > 10 else [],
+                })
+                for key in ('verdict', 'reason', 'focus', 'histogram'):
+                    self.assertIn(key, result)
+
+    def test_inspect_all_faces_checks_every_eligible_box_in_order(self):
+        boxes = [dict(bounds=(i * 60, 10, i * 60 + 54, 64), confidence=0.87) for i in range(18)]
+        small = dict(bounds=(5, 5, 15, 15), confidence=0.64)
+        mesh = Mock()
+        mesh.process.return_value.multi_face_landmarks = []
+        result = self.analyze_boxes(boxes[:10] + [small] + boxes[10:], mesh=mesh, inspect_all_faces=True)
+
+        self.assertEqual(mesh.process.call_count, 18)
+        self.assertEqual([f['index'] for f in result['faces']], list(range(1, 19)))
+        self.assertEqual([f['bbox'] for f in result['faces']], [list(box['bounds']) for box in boxes])
+        self.assertEqual(result['uninspected_faces'], [])
+        coverage = result['face_coverage']
+        self.assertEqual(coverage['detected_total'], 18)
+        self.assertEqual(coverage['inspected_count'], 18)
+        self.assertEqual(coverage['uninspected_count'], 0)
+        self.assertIs(coverage['truncated'], False)
+        self.assertNotIn('max_faces_budget_exceeded', coverage['limitations'])
+        self.assertIn('small_faces', coverage['limitations'])
+
+    def test_small_regions_and_preview_limitations_require_evidence(self):
+        small = dict(bounds=(5, 5, 15, 15), confidence=0.64)
+        large = dict(bounds=(20, 20, 84, 84), confidence=0.9)
+        empty = self.analyze_boxes([], width=512)
+        self.assertEqual(empty['face_coverage']['limitations'], [])
+        tiny = self.analyze_boxes([small], width=512)['face_coverage']
+        self.assertEqual(tiny['detected_total'], 0)
+        self.assertEqual(tiny['limitations'], ['small_faces', 'low_resolution_preview'])
+        result = self.analyze_boxes([small] + [large] * 10 + [small] * 11, width=512)
+        coverage = result['face_coverage']
+        self.assertEqual(coverage['small_region_count'], 12)
+        self.assertEqual(coverage['detected_total'], 10)
+        self.assertEqual(coverage['uncertain_eye_count'], 10)
+        self.assertEqual(coverage['limitations'], ['small_faces', 'face_mesh_unavailable', 'low_resolution_preview'])
+
+    def test_histogram_maps_bgr_and_normalizes_each_channel(self):
+        img = np.array([[[0, 64, 255], [0, 64, 255], [0, 128, 255]]], dtype=np.uint8)
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        hist = compute_histogram(img, gray)
+        self.assertEqual(set(hist), {'luma', 'r', 'g', 'b'})
+        for channel in hist.values():
+            self.assertEqual(len(channel), 64)
+            self.assertTrue(all(type(x) is int and 0 <= x <= 100 for x in channel))
+            self.assertEqual(max(channel), 100)
+        self.assertEqual(hist['b'], [100] + [0] * 63)
+        self.assertEqual(hist['r'], [0] * 63 + [100])
+        self.assertEqual(hist['g'][16], 100)
+        self.assertEqual(hist['g'][32], 50)
+        self.assertEqual(hist['luma'][gray[0, 0] // 4], 100)
+        self.assertEqual(hist['luma'][gray[0, 2] // 4], 50)
+        for channel in compute_histogram(img[:0], gray[:0]).values():
+            self.assertEqual(channel, [0] * 64)
+
+    def test_focus_reports_the_decision_method_and_measurement(self):
+        result = assess_photo(self.target, [face(412.526), face(500)], 200)
+        focus = result['focus']
+        self.assertEqual(focus['method'], 'face_min')
+        self.assertEqual(focus['score'], 412.53)
+        self.assertEqual(focus['score'], result['sharpness_score'])
+        self.assertEqual(focus['threshold'], 200.0)
+        self.assertIsInstance(focus['threshold'], float)
+        self.assertEqual(focus['verdict'], 'pass')
+        self.assertTrue(focus['reason'])
+        self.assertEqual(assess_photo(self.target, [], 200)['focus']['method'], 'scene_global')
+        patch = self.blurred.copy()
+        patch[64:128, 64:128] = self.target[64:128, 64:128]
+        self.assertEqual(assess_photo(patch, [], 200)['focus']['method'], 'scene_local')
 
     def test_small_weak_box_requires_context(self):
         box = (10, 20, 30, 45)
@@ -36,19 +143,40 @@ class CullingTests(unittest.TestCase):
         self.assertEqual(combine_eye_evidence([closed, closed], (0.12, 0.11))[0], 'closed')
 
     def test_eye_state_alone_cannot_reject(self):
-        for state in ('closed', 'uncertain'):
-            result = assess_photo(self.target, [face(500, state)], 200)
-            self.assertEqual(result['verdict'], 'review')
-            self.assertTrue(result['needs_review'])
-            self.assertFalse(result['keep'])
-            self.assertEqual(result['focus']['verdict'], 'pass')
+        # Closed subject eye -> review; uncertain eye -> keep with advisory (never reject)
+        closed_res = assess_photo(self.target, [face(500, 'closed')], 200)
+        self.assertEqual(closed_res['verdict'], 'review')
+        self.assertTrue(closed_res['needs_review'])
+        self.assertFalse(closed_res['keep'])
+        self.assertEqual(closed_res['focus']['verdict'], 'pass')
+
+        uncertain_res = assess_photo(self.target, [face(500, 'uncertain')], 200)
+        self.assertEqual(uncertain_res['verdict'], 'keep')
+        self.assertTrue(uncertain_res['keep'])
+        self.assertIn('眼态提示', uncertain_res['reason'])
+        self.assertEqual(uncertain_res['focus']['verdict'], 'pass')
+
+        # Background small face (< 30% of subject) blinking stays keep with advisory
+        bg_blink = assess_photo(self.target, [face(500, 'open', area=0.10), face(400, 'closed', area=0.02)], 200)
+        self.assertEqual(bg_blink['verdict'], 'keep')
+        self.assertIn('背景小脸', bg_blink['reason'])
 
     def test_background_detail_cannot_mask_a_soft_subject(self):
-        for faces in ([face(30)], [face(30), face(600, area=0.01)], [face(600), face(30)]):
+        # Severely defocused primary subjects (< 45% threshold) reject directly
+        for faces in ([face(30)], [face(30), face(600, area=0.01)]):
+            result = assess_photo(self.target, faces, 200)
+            self.assertEqual(result['verdict'], 'reject')
+            self.assertEqual(result['sharpness_score'], 30)
+            self.assertEqual(result['focus']['verdict'], 'fail')
+        # Mixed primary sharpness or borderline softness stays review
+        for faces in ([face(600), face(30)], [face(120)]):
             result = assess_photo(self.target, faces, 200)
             self.assertEqual(result['verdict'], 'review')
-            self.assertEqual(result['sharpness_score'], 30)
             self.assertEqual(result['focus']['verdict'], 'review')
+        # 3+ group shot with >= 60% sharp primary faces passes even if one guest is slightly soft
+        group_res = assess_photo(self.target, [face(400), face(320), face(280), face(80)], 200)
+        self.assertEqual(group_res['verdict'], 'keep')
+        self.assertEqual(group_res['focus']['verdict'], 'pass')
 
     def test_local_detail_vetoes_rejection(self):
         focal_patch = self.blurred.copy()
@@ -78,8 +206,10 @@ class CullingTests(unittest.TestCase):
                 self.assertEqual(result['verdict'], expected)
                 self.assertEqual(result['needs_review'], expected == 'review')
         self.assertIn('缩小', assess_photo(resolved, [], 200)['reason'])
-        self.assertEqual(assess_photo(resolved, [face(10)], 200)['verdict'], 'review')
-        self.assertEqual(assess_photo(uncertain, [face(10)], 200)['verdict'], 'review')
+        self.assertEqual(assess_photo(resolved, [], 200)['focus']['method'], 'half_scale')
+        self.assertEqual(assess_photo(resolved, [face(10)], 200)['verdict'], 'reject')
+        self.assertEqual(assess_photo(resolved, [face(120)], 200)['verdict'], 'review')
+        self.assertEqual(assess_photo(uncertain, [face(120)], 200)['verdict'], 'review')
         self.assertEqual(assess_photo(diffuse, [face(10)], 200)['verdict'], 'reject')
         result = assess_photo(resolved, [], 200)
         apply_exposure_review(result, assess_exposure(np.zeros_like(resolved)))
@@ -116,7 +246,7 @@ class CullingTests(unittest.TestCase):
             self.assertEqual(exposure['status'], status)
             self.assertEqual(exposure['severity'], 'notice')
             self.assertFalse(exposure['needs_review'])
-            for state, expected in [('open', 'keep'), ('uncertain', 'review'), ('closed', 'review')]:
+            for state, expected in [('open', 'keep'), ('uncertain', 'keep'), ('closed', 'review')]:
                 result = apply_exposure_review(assess_photo(gray, [face(300, state)], 200), exposure)
                 self.assertEqual(result['verdict'], expected)
                 if expected == 'keep':

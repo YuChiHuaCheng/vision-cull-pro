@@ -4,9 +4,18 @@ import Sidebar from '../shared/navigation/Sidebar';
 import ProjectOverviewPage from '../features/project-overview/ProjectOverviewPage';
 import PhotoCullingPage from '../features/photo-culling/PhotoCullingPage';
 import PreferencesPage from '../features/preferences/PreferencesPage';
+import RightDrawer from '../shared/motion/RightDrawer';
+import {
+    SHORTCUT_PRESETS,
+    detectPlatform,
+    formatBindingText,
+    matchesBinding,
+    resolveKeybindings,
+} from '../shared/shortcuts/keybindings';
 import { photoUrl } from '../shared/bridge/photo-url';
 import { Bridge } from '../shared/bridge/electron-bridge';
 import { buildStats, mergeScanResultsBatch, normalizeScanResult, resolveVerdict, resultMapFromScanResults, VERDICTS } from '../shared/results/photo-results';
+import { buildFolderIndex } from '../shared/results/folder-tree';
 
 const STORAGE_KEYS = {
     preferences: 'visioncull-preferences',
@@ -15,13 +24,19 @@ const STORAGE_KEYS = {
 const DEFAULT_PREFERENCES = {
     general: {
         shortcutScheme: 'lightroom',
+        shortcutPlatform: detectPlatform(),
+        customKeybindings: { mac: {}, win: {} },
         overviewSort: 'updated_desc',
         autoOpenOnImport: true,
+        autoCheckUpdates: true,
+        clearGlass: false,
+        focusMode: false,
         themeSyncMode: 'manual',
         defaultScorePreset: 'balanced',
     },
     storage: {
-        defaultExportStrategy: 'project-output',
+        defaultExportStrategy: 'manual',
+        defaultExportDir: '',
         autoCleanupTempCache: true,
     },
 };
@@ -34,10 +49,26 @@ const DEFAULT_FILTER_CONFIG = {
 function loadPreferences() {
     try {
         const prefs = JSON.parse(localStorage.getItem(STORAGE_KEYS.preferences));
-        if (prefs) return {
-            general: { ...DEFAULT_PREFERENCES.general, ...prefs.general },
-            storage: { ...DEFAULT_PREFERENCES.storage, ...prefs.storage },
-        };
+        if (prefs) {
+            const rawStrategy = prefs.storage?.defaultExportStrategy;
+            const normalizedStrategy = rawStrategy === 'default' || rawStrategy === 'manual' ? rawStrategy : 'manual';
+            return {
+                general: {
+                    ...DEFAULT_PREFERENCES.general,
+                    ...prefs.general,
+                    customKeybindings: {
+                        mac: { ...(prefs.general?.customKeybindings?.mac || {}) },
+                        win: { ...(prefs.general?.customKeybindings?.win || {}) },
+                    },
+                },
+                storage: {
+                    ...DEFAULT_PREFERENCES.storage,
+                    ...prefs.storage,
+                    defaultExportStrategy: normalizedStrategy,
+                    defaultExportDir: typeof prefs.storage?.defaultExportDir === 'string' ? prefs.storage.defaultExportDir : '',
+                },
+            };
+        }
     } catch { /* Use defaults if local preferences cannot be read. */ }
     return DEFAULT_PREFERENCES;
 }
@@ -127,6 +158,8 @@ function getResultScore(result) {
 
 export default function App() {
     const [activePage, setActivePage] = useState('overview');
+    const activePageRef = useRef('overview');
+    activePageRef.current = activePage;
     const [isScanning, setIsScanning] = useState(false);
     const [runtimeStatus, setRuntimeStatus] = useState(null);
     const [statusMessage, setStatusMessage] = useState('等待执行指令...');
@@ -139,9 +172,32 @@ export default function App() {
     const [selectedPhoto, setSelectedPhoto] = useState('');
     const [overrides, setOverrides] = useState({});
     const [photoMeta, setPhotoMeta] = useState({});
-    const [storageError, setStorageError] = useState('');
+    const [burstReviews, setBurstReviews] = useState({});
+    const [pageToast, setPageToast] = useState(null); // { id, page, text, tone }
+    const showPageToast = (text, { page, tone = 'info' } = {}) => {
+        if (!text) { setPageToast(null); return; }
+        setPageToast({ id: `${Date.now()}-${Math.random()}`, page: page || activePageRef.current, text, tone });
+    };
+    const setStorageError = (text, page) => {
+        if (!text) { setPageToast(null); return; }
+        showPageToast(text, { page, tone: 'danger' });
+    };
+    const navigateToPage = (nextPage) => {
+        setPageToast(null);
+        setActivePage(nextPage);
+    };
     const activeScanTaskIdRef = useRef(null);
     const activeScanProjectRef = useRef(null);
+    const activeScanOnlyFilesRef = useRef(null);
+    const activeScanModeRef = useRef(null); // 'full' | 'retry' | 'deep_faces' | null
+    const processedPhotosRef = useRef([]);
+    const deepInspectCompletedFilesRef = useRef(new Set());
+    const deepInspectStartedAtRef = useRef(0);
+    const [deepInspectingFiles, setDeepInspectingFiles] = useState([]);
+    const [deepInspectCompletedFiles, setDeepInspectCompletedFiles] = useState([]);
+    const [deepInspectEvent, setDeepInspectEvent] = useState(null);
+    const isDeepInspecting = deepInspectingFiles.length > 0;
+    const hasUnsavedBurstDraftsRef = useRef(0);
     const pendingUpdatesRef = useRef(null);
     const clearPendingUpdates = () => {
         clearTimeout(pendingUpdatesRef.current?.timer);
@@ -154,7 +210,6 @@ export default function App() {
     const checkedListing = useRef(null);
     const listedFiles = listing?.path === currentProjectPath ? listing.files : null;
     const [preferences, setPreferences] = useState(loadPreferences);
-    const [preferenceStatus, setPreferenceStatus] = useState('');
     const metadataCache = useRef(new Map());
     const [filterConfig, setFilterConfig] = useState(() => ({ ...DEFAULT_FILTER_CONFIG, scoreRange: scoreRangeForPreset(preferences.general.defaultScorePreset) }));
     const [photoMetadata, setPhotoMetadata] = useState(null);
@@ -164,6 +219,10 @@ export default function App() {
     const [projectStateHydrated, setProjectStateHydrated] = useState(false);
     const [loadedProjectPath, setLoadedProjectPath] = useState('');
     const [storageInfo, setStorageInfo] = useState(null);
+    const [showShortcuts, setShowShortcuts] = useState(false);
+    const [updateState, setUpdateState] = useState(null);
+    const notifiedUpdateVersionRef = useRef('');
+    const [activeFolder, setActiveFolder] = useState(null); // null = all photos; '' = root; 'sub/path' = subfolder
 
     const currentProject = useMemo(
         () => projects.find((project) => project.id === currentProjectId) || null,
@@ -171,6 +230,12 @@ export default function App() {
     );
 
     const shouldAutoOpenCulling = preferences.general?.autoOpenOnImport !== false;
+
+    useEffect(() => {
+        const isMacElectron = Bridge.isElectron() && detectPlatform() === 'mac';
+        document.documentElement.classList.toggle('mac-vibrancy', isMacElectron);
+        return () => document.documentElement.classList.remove('mac-vibrancy');
+    }, []);
 
     useEffect(() => {
         const media = window.matchMedia('(prefers-color-scheme: light)');
@@ -185,16 +250,20 @@ export default function App() {
         return () => media.removeEventListener('change', update);
     }, [preferences.general.themeSyncMode]);
 
+    const prefsHydratedRef = useRef(false);
     const savePreferences = () => {
         try {
             localStorage.setItem(STORAGE_KEYS.preferences, JSON.stringify(preferences));
-            setPreferenceStatus('已保存到本机');
         } catch {
-            setPreferenceStatus('无法保存，请检查本机存储空间');
+            showPageToast('无法保存设置，请检查本机存储空间', { tone: 'danger' });
         }
     };
     useEffect(() => {
-        if (preferences !== DEFAULT_PREFERENCES || projectStateHydrated) savePreferences();
+        if (!prefsHydratedRef.current) {
+            prefsHydratedRef.current = true;
+            return;
+        }
+        savePreferences();
     }, [preferences]);
 
     useEffect(() => {
@@ -236,6 +305,42 @@ export default function App() {
         };
     }, []);
 
+    // GitHub Releases updater subscription + optional silent startup check
+    useEffect(() => {
+        let mounted = true;
+        Bridge.getUpdateStatus().then((status) => {
+            if (mounted && status) setUpdateState(status);
+        }).catch(() => {});
+
+        const unsubscribe = Bridge.onUpdateStatus((nextStatus) => {
+            if (!mounted || !nextStatus) return;
+            setUpdateState(nextStatus);
+            if (
+                nextStatus.status === 'available'
+                && nextStatus.latestVersion
+                && notifiedUpdateVersionRef.current !== nextStatus.latestVersion
+            ) {
+                notifiedUpdateVersionRef.current = nextStatus.latestVersion;
+                if (activePageRef.current !== 'preferences') {
+                    showPageToast(`发现新版本 v${nextStatus.latestVersion}，前往「偏好设置」查看更新`);
+                }
+            }
+        });
+
+        let timer = null;
+        if (Bridge.isElectron() && preferences.general?.autoCheckUpdates !== false) {
+            timer = setTimeout(() => {
+                Bridge.checkForUpdates({ manual: false }).catch(() => {});
+            }, 3500);
+        }
+
+        return () => {
+            mounted = false;
+            if (timer) clearTimeout(timer);
+            unsubscribe?.();
+        };
+    }, []);
+
     // The library needs only summaries. Hydrate the last project when the workbench is opened.
     const recentProject = useMemo(() => projects.find(project => project.path === storageInfo?.recentProjectPath),
         [projects, storageInfo]);
@@ -249,14 +354,22 @@ export default function App() {
         if (activeScanTaskIdRef.current) {
             activeScanTaskIdRef.current = null;
             activeScanProjectRef.current = null;
+            activeScanOnlyFilesRef.current = null;
+            activeScanModeRef.current = null;
+            deepInspectCompletedFilesRef.current = new Set();
             Bridge.cancelProcess();
         }
         setIsScanning(false);
+        setDeepInspectingFiles([]);
+        setDeepInspectCompletedFiles([]);
+        setDeepInspectEvent(null);
         setStatusMessage('等待执行指令...');
         lastSnapshot.current = null;
         metadataCache.current.clear();
         setScanProgress(0);
         setPhotoMeta({});
+        setBurstReviews({});
+        hasUnsavedBurstDraftsRef.current = 0;
         setPreviewPaths({});
         setListing((prev) => prev?.path === currentProjectPath ? prev : null);
         let mounted = true;
@@ -264,6 +377,8 @@ export default function App() {
         setScanResults([]);
         setPhotoFiles([]);
         setProcessedPhotos([]);
+        setActiveFolder(null);
+        processedPhotosRef.current = [];
         setSelectedPhoto('');
         setOverrides({});
         setPhotoMetadata(null);
@@ -287,9 +402,11 @@ export default function App() {
             setPhotoFiles(nextPhotoFiles);
             const nextProcessedPhotos = Array.isArray(savedProject.processedPhotos) ? savedProject.processedPhotos : [];
             setProcessedPhotos(nextProcessedPhotos);
+            processedPhotosRef.current = nextProcessedPhotos;
             const edits = readManualEdits(savedProject);
             // A user can already be reviewing the directory while the saved project loads.
             setOverrides((prev) => ({ ...edits.overrides, ...prev }));
+            setBurstReviews((prev) => ({ ...(savedProject.burstReviews || {}), ...prev }));
             setPhotoMeta((prev) => {
                 const merged = { ...edits.photoMeta };
                 for (const [file, meta] of Object.entries(prev)) merged[file] = { ...merged[file], ...meta };
@@ -356,11 +473,17 @@ export default function App() {
 
     // Flush the previous project's captured snapshot before loading another one.
     useEffect(() => {
-        const flush = () => pendingSave.current?.save();
-        window.addEventListener('beforeunload', flush);
+        const onBeforeUnload = (event) => {
+            pendingSave.current?.save();
+            if (hasUnsavedBurstDraftsRef.current > 0) {
+                event.preventDefault();
+                event.returnValue = '';
+            }
+        };
+        window.addEventListener('beforeunload', onBeforeUnload);
         return () => {
-            window.removeEventListener('beforeunload', flush);
-            flush();
+            window.removeEventListener('beforeunload', onBeforeUnload);
+            pendingSave.current?.save();
         };
     }, [currentProjectPath]);
 
@@ -372,7 +495,7 @@ export default function App() {
             clearTimeout(pendingSave.current?.timer);
             pendingSave.current = null;
             const snapshot = [currentProjectPath, currentProject.name, currentProject.lastOpenedAt, isScanning,
-                preferences, filterConfig, photoFiles, listedFiles, processedPhotos, scanResults, overrides, photoMeta];
+                preferences, filterConfig, photoFiles, listedFiles, processedPhotos, scanResults, overrides, photoMeta, burstReviews];
             if (snapshot.every((item, i) => item === lastSnapshot.current?.[i])) return;
             const resultsByFile = resultMapFromScanResults(scanResults);
             const visiblePhotos = listedFiles || (photoFiles.length ? photoFiles : processedPhotos);
@@ -402,7 +525,7 @@ export default function App() {
                 },
             };
 
-            const state = { projectMeta, preferences, filterConfig, photoFiles: visiblePhotos, processedPhotos, scanResults, overrides, photoMeta };
+            const state = { projectMeta, preferences, filterConfig, photoFiles: visiblePhotos, processedPhotos, scanResults, overrides, photoMeta, burstReviews };
             lastSnapshot.current = snapshot;
             projectMeta.updatedAt = new Date().toISOString();
             try {
@@ -417,7 +540,7 @@ export default function App() {
         const timer = setTimeout(save, 300);
         pendingSave.current = { timer, save };
         return () => clearTimeout(timer);
-    }, [projectStateHydrated, loadedProjectPath, currentProjectPath, currentProject, isScanning, preferences, filterConfig, photoFiles, listedFiles, processedPhotos, scanResults, overrides, photoMeta]);
+    }, [projectStateHydrated, loadedProjectPath, currentProjectPath, currentProject, isScanning, preferences, filterConfig, photoFiles, listedFiles, processedPhotos, scanResults, overrides, photoMeta, burstReviews]);
 
     const metadataPath = activePage === 'culling' && currentProjectPath && selectedPhoto
         ? `${currentProjectPath}/${selectedPhoto}` : '';
@@ -467,6 +590,7 @@ export default function App() {
             const batch = pendingUpdatesRef.current;
             clearPendingUpdates();
             if (!batch || !matchesTask(batch)) return;
+            const isDeepMode = activeScanModeRef.current === 'deep_faces';
             if (batch.previews.size) {
                 const paths = Object.fromEntries(batch.previews);
                 setPreviewPaths((prev) => ({ ...prev, ...paths }));
@@ -474,10 +598,22 @@ export default function App() {
             if (batch.message) setStatusMessage(batch.message);
             if (!batch.results.size) return;
             const results = [...batch.results.values()];
+            // Incremental merge only: never clear existing scanResults, photoFiles, or manual overrides.
             setScanResults((prev) => mergeScanResultsBatch(prev, results));
-            for (const name of batch.results.keys()) processed.add(name);
+            for (const name of batch.results.keys()) {
+                processed.add(name);
+                if (isDeepMode) deepInspectCompletedFilesRef.current.add(name);
+            }
             const names = [...processed];
+            processedPhotosRef.current = names;
             setProcessedPhotos(names);
+            if (isDeepMode) {
+                const completedNames = [...deepInspectCompletedFilesRef.current];
+                setDeepInspectCompletedFiles(completedNames);
+                const targetTotal = activeScanOnlyFilesRef.current?.size || completedNames.length;
+                setStatusMessage(`正在细查剩余人脸 (${completedNames.length}/${targetTotal})...`);
+                return;
+            }
             setScanProgress(names.length);
             setSelectedPhoto((prev) => prev || names[0]);
             setProjects((prev) => prev.map((project) => project.id === currentProjectId
@@ -486,6 +622,7 @@ export default function App() {
 
         const handleProcessUpdate = (data) => {
             if (!matchesTask(data)) return;
+            const isDeepMode = activeScanModeRef.current === 'deep_faces';
             if (['preview', 'progress', 'extracting'].includes(data.type)) {
                 if (!data.fileName) return;
                 const batch = pendingUpdatesRef.current ??= {
@@ -495,24 +632,38 @@ export default function App() {
                 if (data.previewPath && data.type === 'preview') batch.previews.set(data.fileName, data.previewPath);
                 if (data.type === 'progress') {
                     batch.results.set(data.fileName, data);
-                    batch.message = `分析: ${data.fileName}`;
+                    batch.message = isDeepMode
+                        ? `细查剩余人脸: ${data.fileName}`
+                        : `分析: ${data.fileName}`;
                 } else if (data.type === 'extracting') {
-                    batch.message = `提取预览: ${data.fileName} (${data.current}/${data.total})`;
+                    batch.message = isDeepMode
+                        ? `提取预览以细查人脸: ${data.fileName}`
+                        : `提取预览: ${data.fileName} (${data.current}/${data.total})`;
                 }
                 return;
             }
             if (data.type === 'start') {
                 clearPendingUpdates();
                 processed.clear();
+                if (activeScanOnlyFilesRef.current) {
+                    for (const name of processedPhotosRef.current) processed.add(name);
+                }
+                if (isDeepMode) {
+                    deepInspectCompletedFilesRef.current = new Set();
+                    setDeepInspectCompletedFiles([]);
+                    const targetTotal = activeScanOnlyFilesRef.current?.size || data.total || 0;
+                    setStatusMessage(`正在细查剩余人脸 (0/${targetTotal})...`);
+                    return;
+                }
                 // A fast cancellation can otherwise leave a 'processing' card without a changed result.
                 lastSnapshot.current = null;
-                setStatusMessage('开始分析...');
-                setScanProgress(0);
+                setStatusMessage(activeScanOnlyFilesRef.current ? '正在重试读取失败帧...' : '开始分析...');
+                setScanProgress(processed.size);
                 // Keep prior decisions visible until replacement results arrive.
                 setIsScanning(true);
                 setProjects((prev) => prev.map((project) => (
                     project.id === currentProjectId
-                        ? { ...project, status: 'processing', processedCount: 0 }
+                        ? { ...project, status: 'processing', processedCount: processed.size }
                         : project
                 )));
                 return;
@@ -520,8 +671,51 @@ export default function App() {
 
             if (!['done', 'complete', 'cancelled', 'error'].includes(data.type)) return;
             flush();
+            const requestedFiles = activeScanOnlyFilesRef.current ? [...activeScanOnlyFilesRef.current] : [];
+            const completedFiles = [...deepInspectCompletedFilesRef.current];
+            const durationMs = deepInspectStartedAtRef.current ? Date.now() - deepInspectStartedAtRef.current : 0;
+
             activeScanTaskIdRef.current = null;
             activeScanProjectRef.current = null;
+            activeScanOnlyFilesRef.current = null;
+            activeScanModeRef.current = null;
+
+            if (isDeepMode) {
+                deepInspectCompletedFilesRef.current = new Set();
+                deepInspectStartedAtRef.current = 0;
+                setDeepInspectingFiles([]);
+                setDeepInspectCompletedFiles([]);
+                const status = data.type === 'cancelled'
+                    ? 'cancelled'
+                    : data.type === 'error'
+                        ? 'error'
+                        : 'done';
+                setDeepInspectEvent({
+                    id: Date.now(),
+                    status,
+                    requestedCount: requestedFiles.length,
+                    completedCount: completedFiles.length,
+                    requestedFiles,
+                    completedFiles,
+                    message: data.message || '',
+                });
+                Bridge.trackAnalytics({
+                    event: 'face_deep_inspect',
+                    status,
+                    requestedCount: requestedFiles.length,
+                    completedCount: completedFiles.length,
+                    durationMs,
+                });
+                if (status === 'done') {
+                    setStatusMessage(`已完成 ${completedFiles.length} 张照片的剩余人脸细查`);
+                } else if (status === 'cancelled') {
+                    setStatusMessage('已停止补查，已完成的结果已保留');
+                } else {
+                    setStatusMessage(`补查失败：${data.message || '请稍后重试'}`);
+                }
+                return;
+            }
+
             if (data.type === 'done' || data.type === 'complete') {
                 setIsScanning(false);
                 setStatusMessage('筛选完成，可继续人工复核');
@@ -531,12 +725,14 @@ export default function App() {
             if (data.type === 'cancelled') {
                 setIsScanning(false);
                 setStatusMessage('筛选任务已中断，可继续处理');
+                showPageToast('筛选任务已中断，可继续处理', { page: 'culling', tone: 'warning' });
                 return;
             }
 
             if (data.type === 'error') {
                 setIsScanning(false);
                 setStatusMessage(`错误: ${data.message}`);
+                showPageToast(`错误: ${data.message}`, { page: 'culling', tone: 'danger' });
             }
         };
 
@@ -552,6 +748,12 @@ export default function App() {
     const selectProjectById = (projectId) => {
         const project = projects.find((item) => item.id === projectId);
         if (!project) return;
+        if (project.id !== currentProjectId && hasUnsavedBurstDraftsRef.current > 0) {
+            if (!window.confirm(`当前项目有 ${hasUnsavedBurstDraftsRef.current} 组未提交的连拍复核草稿，切换项目将丢弃这些草稿。继续切换吗？`)) {
+                return;
+            }
+            hasUnsavedBurstDraftsRef.current = 0;
+        }
         const lastOpenedAt = new Date().toISOString();
         setProjects((prev) => prev.map((item) => (
             item.id === projectId ? { ...item, lastOpenedAt, updatedAt: lastOpenedAt } : item
@@ -560,8 +762,9 @@ export default function App() {
         setCurrentProjectPath(project.path);
     };
 
-    const openProject = (projectId, jump = true) => {
+    const openProject = (projectId, jump = true, folderPath = null) => {
         selectProjectById(projectId);
+        setActiveFolder(folderPath);
         if (jump) setActivePage('culling');
     };
 
@@ -569,8 +772,11 @@ export default function App() {
         setScanResults([]);
         setPhotoFiles([]);
         setProcessedPhotos([]);
+        processedPhotosRef.current = [];
         setSelectedPhoto('');
         setOverrides({});
+        setBurstReviews({});
+        hasUnsavedBurstDraftsRef.current = 0;
         setPhotoMetadata(null);
     };
 
@@ -645,10 +851,70 @@ export default function App() {
             setProcessedPhotos([]);
             setSelectedPhoto('');
             setOverrides({});
+            setBurstReviews({});
+            hasUnsavedBurstDraftsRef.current = 0;
             setPhotoMetadata(null);
         }
         setStatusMessage(`已删除项目记录：${target.name}`);
     };
+
+    const handleUpdateProjectMeta = async (projectId, patch) => {
+        const target = projects.find((project) => project.id === projectId);
+        if (!target) return;
+        const cleanPatch = {
+            ...(patch.name ? { name: patch.name.trim() } : {}),
+            ...(patch.type ? { type: patch.type } : {}),
+        };
+        if (!cleanPatch.name && !cleanPatch.type) return;
+        try {
+            if (!target.path.startsWith('/mock/')) {
+                await Bridge.updateProjectMeta(target.path, cleanPatch);
+            }
+            setProjects((prev) => prev.map((project) => (
+                project.id === projectId
+                    ? { ...project, ...cleanPatch, updatedAt: new Date().toISOString() }
+                    : project
+            )));
+            setStatusMessage(`已更新项目信息：${cleanPatch.name || target.name}`);
+        } catch (error) {
+            setStorageError(`更新项目失败：${error?.message || '请稍后重试'}`);
+        }
+    };
+
+    const resolvedShortcuts = useMemo(
+        () => resolveKeybindings(
+            preferences.general?.shortcutScheme,
+            preferences.general?.shortcutPlatform,
+            preferences.general?.customKeybindings
+        ),
+        [
+            preferences.general?.shortcutScheme,
+            preferences.general?.shortcutPlatform,
+            preferences.general?.customKeybindings,
+        ]
+    );
+
+    useEffect(() => {
+        const onKey = (event) => {
+            if (event.isComposing) return;
+            if ((event.metaKey || event.ctrlKey) && event.key === '\\') {
+                event.preventDefault();
+                setSidebarCollapsed((v) => !v);
+                return;
+            }
+            if (activePage === 'culling') return;
+            if (event.target?.closest?.('input, textarea, select, [contenteditable="true"], [data-keybind-trigger="true"]')) return;
+            if (matchesBinding(event, resolvedShortcuts.bindings.shortcuts)) {
+                event.preventDefault();
+                setShowShortcuts((v) => !v);
+            } else if (event.key === 'Escape' && showShortcuts) {
+                event.preventDefault();
+                setShowShortcuts(false);
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [showShortcuts, activePage, resolvedShortcuts]);
 
     const importFolderPath = async (folderPath, targetProject = null) => {
         if (!folderPath) return;
@@ -805,27 +1071,99 @@ ${error.message}`);
         }));
     };
 
-    const handleStartScan = (path, threshold, formatFilter, aiConfig) => {
+    const handleStartScan = (path, threshold, formatFilter, aiConfig, options = {}) => {
         if (!currentProject || path !== loadedProjectPath || path !== currentProjectPath || activeScanTaskIdRef.current) return;
         if (!Bridge.isElectron()) {
             setStatusMessage('请在桌面应用中启动扫描');
             return;
         }
         const taskId = `scan-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const onlyFiles = Array.isArray(options?.onlyFiles) && options.onlyFiles.length ? options.onlyFiles : null;
         clearPendingUpdates();
         activeScanTaskIdRef.current = taskId;
         activeScanProjectRef.current = path;
-        setStatusMessage('正在初始化...');
+        activeScanOnlyFilesRef.current = onlyFiles ? new Set(onlyFiles) : null;
+        activeScanModeRef.current = onlyFiles ? 'retry' : 'full';
+        setStatusMessage(onlyFiles ? `正在重试读取 ${onlyFiles.length} 个文件...` : '正在初始化...');
         setIsScanning(true);
         try {
-            Bridge.startProcess(path, threshold, formatFilter, aiConfig, taskId);
+            Bridge.startProcess(path, threshold, formatFilter, aiConfig, taskId, onlyFiles ? { ...options, onlyFiles } : options);
         } catch (error) {
             clearPendingUpdates();
             setStatusMessage(`无法启动扫描：${error.message}`);
             setIsScanning(false);
             activeScanTaskIdRef.current = null;
             activeScanProjectRef.current = null;
+            activeScanOnlyFilesRef.current = null;
+            activeScanModeRef.current = null;
         }
+    };
+
+    const handleInspectRemainingFaces = (fileNames = []) => {
+        const targetFiles = [...new Set((Array.isArray(fileNames) ? fileNames : [fileNames]).filter((name) => typeof name === 'string' && name.trim()))];
+        if (!targetFiles.length) return false;
+        if (!currentProject || !currentProjectPath || currentProjectPath !== loadedProjectPath) return false;
+        if (activeScanTaskIdRef.current) return false;
+        if (!Bridge.isElectron()) {
+            setDeepInspectEvent({
+                id: Date.now(),
+                status: 'error',
+                requestedCount: targetFiles.length,
+                completedCount: 0,
+                requestedFiles: targetFiles,
+                completedFiles: [],
+                message: '请在桌面应用中继续细查剩余人脸',
+            });
+            return false;
+        }
+        const taskId = `deep-faces-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        clearPendingUpdates();
+        activeScanTaskIdRef.current = taskId;
+        activeScanProjectRef.current = currentProjectPath;
+        activeScanOnlyFilesRef.current = new Set(targetFiles);
+        activeScanModeRef.current = 'deep_faces';
+        deepInspectCompletedFilesRef.current = new Set();
+        deepInspectStartedAtRef.current = Date.now();
+        setDeepInspectingFiles(targetFiles);
+        setDeepInspectCompletedFiles([]);
+        setStatusMessage(`正在细查剩余人脸 (0/${targetFiles.length})...`);
+        try {
+            Bridge.startProcess(
+                currentProjectPath,
+                filterConfig.scoreRange.max,
+                DEFAULT_FILTER_CONFIG.fileTypes,
+                null,
+                taskId,
+                { onlyFiles: targetFiles, inspectAllFaces: true }
+            );
+            return true;
+        } catch (error) {
+            clearPendingUpdates();
+            activeScanTaskIdRef.current = null;
+            activeScanProjectRef.current = null;
+            activeScanOnlyFilesRef.current = null;
+            activeScanModeRef.current = null;
+            deepInspectCompletedFilesRef.current = new Set();
+            deepInspectStartedAtRef.current = 0;
+            setDeepInspectingFiles([]);
+            setDeepInspectCompletedFiles([]);
+            setStatusMessage(`补查失败：${error.message}`);
+            setDeepInspectEvent({
+                id: Date.now(),
+                status: 'error',
+                requestedCount: targetFiles.length,
+                completedCount: 0,
+                requestedFiles: targetFiles,
+                completedFiles: [],
+                message: error.message || '无法启动补查',
+            });
+            return false;
+        }
+    };
+
+    const handleCancelDeepInspect = () => {
+        if (activeScanModeRef.current !== 'deep_faces') return;
+        Bridge.cancelProcess();
     };
 
     const startBackgroundScan = useEffectEvent(() => {
@@ -853,6 +1191,17 @@ ${error.message}`);
         });
     };
 
+    const applyBurstReviewsBatch = (patchReviews) => {
+        setBurstReviews((prev) => {
+            const next = { ...prev };
+            for (const [fingerprint, value] of Object.entries(patchReviews)) {
+                if (value == null) delete next[fingerprint];
+                else next[fingerprint] = value;
+            }
+            return next;
+        });
+    };
+
     const setPhotoRating = (fileName, rating) => {
         if (!fileName || !Number.isInteger(rating) || rating < 0 || rating > 5) return;
         setPhotoMeta((prev) => ({ ...prev, [fileName]: { ...prev[fileName], rating } }));
@@ -860,53 +1209,146 @@ ${error.message}`);
 
     const cullingConfig = useMemo(() => ({
         ...filterConfig,
-        defaultExportStrategy: preferences.storage?.defaultExportStrategy || 'project-output',
+        defaultExportStrategy: preferences.storage?.defaultExportStrategy || 'manual',
+        defaultExportDir: preferences.storage?.defaultExportDir || '',
     }), [filterConfig, preferences]);
+
+    const currentPhotosList = useMemo(
+        () => listedFiles || (loadedProjectPath === currentProjectPath ? photoFiles : []),
+        [listedFiles, loadedProjectPath, currentProjectPath, photoFiles]
+    );
+
+    const resultsByFileMap = useMemo(
+        () => resultMapFromScanResults(scanResults),
+        [scanResults]
+    );
+
+    const folderIndex = useMemo(
+        () => buildFolderIndex(currentPhotosList, resultsByFileMap, overrides),
+        [currentPhotosList, resultsByFileMap, overrides]
+    );
+
+    useEffect(() => {
+        if (
+            activeFolder !== null &&
+            loadedProjectPath === currentProjectPath &&
+            currentPhotosList.length > 0 &&
+            !folderIndex.byPath.has(activeFolder)
+        ) {
+            setActiveFolder(null);
+        }
+    }, [activeFolder, folderIndex, loadedProjectPath, currentProjectPath, currentPhotosList.length]);
+
+    const clearGlass = Boolean(preferences.general?.clearGlass);
+    const isMacElectron = Bridge.isElectron() && detectPlatform() === 'mac';
+    const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
     return (
         <div
-            className="relative flex h-screen flex-col overflow-hidden bg-[#050506] text-app-text"
+            className={`relative flex h-screen overflow-hidden text-app-text ${isMacElectron && clearGlass ? 'bg-transparent' : 'bg-page'}`}
             onDragEnter={handleGlobalDragEnter}
             onDragOver={handleGlobalDragOver}
             onDragLeave={handleGlobalDragLeave}
             onDrop={handleGlobalDrop}
         >
-            {storageError && (
-                <div role="alert" className="fixed inset-x-4 top-12 z-[60] flex items-center justify-between rounded-md border border-danger/50 bg-danger/15 px-3.5 py-2 text-xs text-danger backdrop-blur-md">
-                    <span>{storageError}</span>
-                    <button type="button" className="ml-4 rounded border border-danger/40 px-2 py-0.5 text-[11px] hover:bg-danger/20" onClick={() => setStorageError('')}>关闭</button>
-                </div>
-            )}
-
             {isFileDragging && (
-                <div className="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center bg-black/80 backdrop-blur-sm">
-                    <div className="relative flex flex-col items-center justify-center rounded-lg border border-accent/60 bg-card/90 px-12 py-10 text-center shadow-2xl">
-                        <span className="absolute left-2 top-2 h-4 w-4 border-l-2 border-t-2 border-accent" />
-                        <span className="absolute right-2 top-2 h-4 w-4 border-r-2 border-t-2 border-accent" />
-                        <span className="absolute bottom-2 left-2 h-4 w-4 border-b-2 border-l-2 border-accent" />
-                        <span className="absolute bottom-2 right-2 h-4 w-4 border-b-2 border-r-2 border-accent" />
-                        <div className="font-mono text-xs uppercase tracking-[0.2em] text-accent">DROP FOLDER TO IMPORT</div>
+                <div className="pointer-events-none fixed inset-0 z-[70] flex items-center justify-center bg-[#09090B]/85 backdrop-blur-sm">
+                    <div className="relative flex flex-col items-center justify-center rounded-[6px] border border-accent/55 bg-card px-12 py-10 text-center shadow-2xl">
+                        <span className="absolute left-2.5 top-2.5 h-3.5 w-3.5 border-l-[1.5px] border-t-[1.5px] border-accent" />
+                        <span className="absolute right-2.5 top-2.5 h-3.5 w-3.5 border-r-[1.5px] border-t-[1.5px] border-accent" />
+                        <span className="absolute bottom-2.5 left-2.5 h-3.5 w-3.5 border-b-[1.5px] border-l-[1.5px] border-accent" />
+                        <span className="absolute bottom-2.5 right-2.5 h-3.5 w-3.5 border-b-[1.5px] border-r-[1.5px] border-accent" />
+                        <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-accent">DROP FOLDER TO IMPORT</div>
                         <div className="mt-2 text-base font-semibold text-app-text">松手即刻导入照片目录</div>
-                        <div className="mt-1 text-xs text-app-text-secondary">支持 RAW / JPG / PNG · 导入后立即秒看，AI 后台静默质检</div>
+                        <div className="mt-1 text-xs text-app-text-secondary">支持 RAW / JPG / PNG · 导入后立即可选，后台多核离线质检</div>
                     </div>
                 </div>
             )}
 
-            <Header runtimeStatus={runtimeStatus} />
+            {activePage !== 'culling' && (
+                <RightDrawer
+                    open={showShortcuts}
+                    onClose={() => setShowShortcuts(false)}
+                    title="暗房快捷键速查"
+                    subtitle={`${resolvedShortcuts.platform === 'mac' ? 'macOS' : 'Windows'} · ${SHORTCUT_PRESETS[resolvedShortcuts.scheme]?.name || 'Lightroom 标准'}${resolvedShortcuts.isCustomized ? '（已自定义）' : ''}`}
+                    ariaLabel="快捷键速查"
+                    width={380}
+                >
+                    <div className="divide-y divide-app-border/60 rounded-[5px] border border-app-border bg-input px-3">
+                        {[
+                            [
+                                `${formatBindingText(resolvedShortcuts.bindings.keep, resolvedShortcuts.platform)} / ${formatBindingText(resolvedShortcuts.bindings.review, resolvedShortcuts.platform)} / ${formatBindingText(resolvedShortcuts.bindings.reject, resolvedShortcuts.platform)}`,
+                                '保留 / 待定 / 淘汰',
+                            ],
+                            ['1 - 5 / 0', '打星 / 清除星级'],
+                            [formatBindingText(resolvedShortcuts.bindings.flag, resolvedShortcuts.platform), '切换旗标'],
+                            [formatBindingText(resolvedShortcuts.bindings.undo, resolvedShortcuts.platform), '撤销最近一次判定'],
+                            [formatBindingText(resolvedShortcuts.bindings.grid, resolvedShortcuts.platform), '切换接触印相网格与单张'],
+                            [formatBindingText(resolvedShortcuts.bindings.lightbox, resolvedShortcuts.platform), '打开 / 关闭全屏灯箱'],
+                            [formatBindingText(resolvedShortcuts.bindings.zoom, resolvedShortcuts.platform), '1:1 原始像素放大 / 还原'],
+                            [formatBindingText(resolvedShortcuts.bindings.faceCycle, resolvedShortcuts.platform), '轮切聚焦合影人脸眼部'],
+                            [formatBindingText(resolvedShortcuts.bindings.faceBoxes, resolvedShortcuts.platform), '开关画面 AF 人脸对焦框'],
+                            [formatBindingText(resolvedShortcuts.bindings.deepMatte, resolvedShortcuts.platform), '切换中性暗灰 / 纯黑遮幅'],
+                            [formatBindingText(resolvedShortcuts.bindings.compare, resolvedShortcuts.platform), '进入 / 退出双图同步对比'],
+                            [`Shift / ${resolvedShortcuts.platform === 'mac' ? '⌘' : 'Ctrl'} 点击`, '区间连选 / 跳选批量判片'],
+                        ].map(([k, desc]) => (
+                            <div key={desc} className="flex items-center justify-between gap-2 py-2 text-xs">
+                                <span className="text-app-text-secondary">{desc}</span>
+                                <kbd className="kbd-cap text-app-text">{k}</kbd>
+                            </div>
+                        ))}
+                    </div>
+                </RightDrawer>
+            )}
 
-            <div className="flex min-h-0 flex-1 overflow-hidden">
-                <Sidebar activePage={activePage} onNavigate={setActivePage} />
+            <Sidebar
+                activePage={activePage}
+                onNavigate={navigateToPage}
+                onOpenShortcuts={() => setShowShortcuts(true)}
+                hasUpdateAvailable={updateState?.status === 'available' || updateState?.status === 'downloaded'}
+                clearGlass={clearGlass}
+                collapsed={sidebarCollapsed}
+                onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+                projects={projects}
+                currentProjectId={currentProjectId}
+                onSelectProject={(projectId) => {
+                    selectProjectById(projectId);
+                    navigateToPage('culling');
+                }}
+                onQuickImport={handleCreateProjectAndImport}
+                folderIndex={folderIndex}
+                activeFolder={activeFolder}
+                onSelectFolder={(folderPath) => {
+                    setActiveFolder(folderPath);
+                    if (activePage !== 'culling') navigateToPage('culling');
+                }}
+            />
+
+            <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-page">
+                {activePage !== 'culling' ? (
+                    <Header
+                        runtimeStatus={runtimeStatus}
+                        sidebarCollapsed={sidebarCollapsed}
+                        onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
+                        isMacElectron={isMacElectron}
+                    />
+                ) : null}
 
                 <div className="min-w-0 flex-1 overflow-hidden bg-page">
                     {activePage === 'overview' ? (
                         <ProjectOverviewPage
                             projects={projects}
+                            currentProjectId={currentProjectId}
                             defaultSort={preferences.general?.overviewSort || 'updated_desc'}
+                            onChangeSort={(overviewSort) => handleChangeGeneralPreference({ overviewSort })}
                             onCreateProject={handleCreateProject}
                             onCreateProjectAndImport={handleCreateProjectAndImport}
                             onImportToProject={handleImportPhotos}
                             onOpenProject={openProject}
                             onDeleteProject={handleDeleteProject}
+                            onUpdateProjectMeta={handleUpdateProjectMeta}
+                            pageToast={pageToast?.page === 'overview' ? pageToast : null}
+                            onDismissToast={() => setPageToast(null)}
                         />
                     ) : null}
 
@@ -915,6 +1357,17 @@ ${error.message}`);
                             key={currentProjectPath}
                             projectLoaded={loadedProjectPath === currentProjectPath}
                             shortcutScheme={preferences.general.shortcutScheme}
+                            shortcutPlatform={resolvedShortcuts.platform}
+                            keybindings={resolvedShortcuts.bindings}
+                            customKeybindings={preferences.general.customKeybindings}
+                            shortcutsCustomized={resolvedShortcuts.isCustomized}
+                            themeSyncMode={preferences.general.themeSyncMode}
+                            onChangeGeneralPreference={handleChangeGeneralPreference}
+                            onChangeStoragePreference={handleChangeStoragePreference}
+                            shortcutsOpen={showShortcuts}
+                            onSetShortcutsOpen={setShowShortcuts}
+                            pageToast={pageToast?.page === 'culling' ? pageToast : null}
+                            onDismissPageToast={() => setPageToast(null)}
                             previewPaths={previewPaths}
                             setPhotoRating={setPhotoRating}
                             photoMeta={photoMeta}
@@ -927,18 +1380,33 @@ ${error.message}`);
                             config={cullingConfig}
                             onConfigChange={handleFilterConfigChange}
                             scanResults={scanResults}
-                            photos={listedFiles || (loadedProjectPath === currentProjectPath ? photoFiles : [])}
+                            photos={currentPhotosList}
+                            folderIndex={folderIndex}
+                            activeFolder={activeFolder}
+                            onSelectFolder={setActiveFolder}
                             selectedPhoto={selectedPhoto}
                             onSelectPhoto={setSelectedPhoto}
                             overrides={overrides}
                             applyOverridesBatch={applyOverridesBatch}
+                            burstReviews={burstReviews}
+                            applyBurstReviewsBatch={applyBurstReviewsBatch}
+                            onDraftCountChange={(count) => { hasUnsavedBurstDraftsRef.current = count; }}
                             onStartScan={handleStartScan}
+                            onInspectRemainingFaces={handleInspectRemainingFaces}
+                            onCancelDeepInspect={handleCancelDeepInspect}
+                            deepInspectingFiles={deepInspectingFiles}
+                            deepInspectCompletedFiles={deepInspectCompletedFiles}
+                            isDeepInspecting={isDeepInspecting}
+                            deepInspectEvent={deepInspectEvent}
                             scanProgress={scanProgress}
                             onCancelScan={() => Bridge.cancelProcess()}
                             onImportFolder={() => handleImportPhotos(currentProject?.path.startsWith('/mock/') ? currentProject.id : null)}
                             isScanning={isScanning}
                             statusMessage={statusMessage}
                             photoMetadata={photoMetadata?.path === metadataPath ? photoMetadata.value : null}
+                            sidebarCollapsed={sidebarCollapsed}
+                            onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
+                            isMacElectron={isMacElectron}
                         />
                     ) : null}
 
@@ -946,11 +1414,13 @@ ${error.message}`);
                         <PreferencesPage
                             preferences={preferences}
                             runtimeStatus={runtimeStatus}
+                            updateState={updateState}
                             storageInfo={{ ...storageInfo, projectCount: projects.length, recentProjectPath: currentProjectPath || recentProject?.path }}
                             onChangeGeneralPreference={handleChangeGeneralPreference}
                             onChangeStoragePreference={handleChangeStoragePreference}
                             onRestoreDefaults={handleRestorePreferences}
-                            preferenceStatus={preferenceStatus}
+                            pageToast={pageToast?.page === 'preferences' ? pageToast : null}
+                            onDismissToast={() => setPageToast(null)}
                         />
                     ) : null}
                 </div>

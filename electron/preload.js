@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     listProjects: () => ipcRenderer.invoke('state:listProjects'),
     getProjectState: (projectPath) => ipcRenderer.invoke('state:getProject', projectPath),
     saveProjectState: (projectPath, projectState) => ipcRenderer.invoke('state:saveProject', projectPath, projectState),
+    updateProjectMeta: (projectPath, patch) => ipcRenderer.invoke('state:updateProjectMeta', projectPath, patch),
     relinkProject: (...args) => ipcRenderer.invoke('state:relinkProject', ...args),
     deleteProjectState: (projectPath) => ipcRenderer.invoke('state:deleteProject', projectPath),
     getStorageInfo: () => ipcRenderer.invoke('state:getStorageInfo'),
@@ -20,8 +21,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
     scanFiles: (path, formatFilter) => ipcRenderer.invoke('scan:files', path, formatFilter),
 
-    startProcess: (path, blurThreshold, formatFilter, aiConfig, taskId) =>
-        ipcRenderer.send('process:start', path, blurThreshold, formatFilter, aiConfig, taskId),
+    startProcess: (path, blurThreshold, formatFilter, aiConfig, taskId, options = {}) =>
+        ipcRenderer.send('process:start', path, blurThreshold, formatFilter, aiConfig, taskId, options),
 
     cancelProcess: () => ipcRenderer.send('process:cancel'),
 
@@ -41,6 +42,31 @@ contextBridge.exposeInMainWorld('electronAPI', {
     createXmp: (sourcePath, results, overwrite) =>
         ipcRenderer.invoke('action:createXmp', sourcePath, results, overwrite),
 
+    planCopyExport: (sourcePath, items, options) =>
+        ipcRenderer.invoke('action:planCopyExport', sourcePath, items, options),
+    executeCopyPlan: (plan, options) =>
+        ipcRenderer.invoke('action:executeCopyPlan', plan, options),
+    saveExecutionManifest: (outputDir, batchResult, options) =>
+        ipcRenderer.invoke('action:saveExecutionManifest', outputDir, batchResult, options),
+    planXmpExport: (sourcePath, results, options) =>
+        ipcRenderer.invoke('action:planXmpExport', sourcePath, results, options),
+    executeXmpPlan: (sourcePath, results, options) =>
+        ipcRenderer.invoke('action:executeXmpPlan', sourcePath, results, options),
+
     trackAnalytics: (payload) =>
         ipcRenderer.send('analytics:track', payload),
+
+    // GitHub Releases updater
+    getUpdateStatus: () => ipcRenderer.invoke('updater:getStatus'),
+    checkForUpdates: (options) => ipcRenderer.invoke('updater:check', options),
+    downloadUpdate: () => ipcRenderer.invoke('updater:download'),
+    cancelUpdateDownload: () => ipcRenderer.invoke('updater:cancelDownload'),
+    openUpdateInstaller: () => ipcRenderer.invoke('updater:openInstaller'),
+    revealUpdateInstaller: () => ipcRenderer.invoke('updater:revealInstaller'),
+    openUpdateReleasePage: () => ipcRenderer.invoke('updater:openReleasePage'),
+    onUpdateStatus: (callback) => {
+        const listener = (_event, data) => callback(data);
+        ipcRenderer.on('updater:status', listener);
+        return () => ipcRenderer.removeListener('updater:status', listener);
+    },
 });
