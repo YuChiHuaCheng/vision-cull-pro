@@ -327,6 +327,7 @@ function createExportService({ fsModule = fs, pathModule = path } = {}) {
             const outputDir = outputDirectory(sourcePath, options);
             const includePairedFiles = options.includePairedFiles === true;
             const overwrite = options.overwrite === true;
+            const pathStrategy = options.pathStrategy === 'flatten' ? 'flatten' : 'preserve';
             const primary = new Map();
             for (const item of items) {
                 const name = typeof item === 'string' ? item : item.fileName;
@@ -339,37 +340,22 @@ function createExportService({ fsModule = fs, pathModule = path } = {}) {
             const verdicts = includePairedFiles && keyed(options.verdictsByFile);
             const locked = includePairedFiles && keyed(options.manualLockedByFile);
             const decisions = includePairedFiles && keyed(options.pairedDecisions);
-            const entries = [], unmatchedPrimaryFiles = [];
+            const rawEntries = [], unmatchedPrimaryFiles = [];
             const seen = new Set(primary.keys());
             const details = {
                 paired_rejected: '配对文件已淘汰',
                 manual_conflict: '配对文件的人工判定不是保留',
                 multiple_raw_pairs: '同名 RAW 有多个，请确认附带的文件',
             };
-            function add(fileName, pairedWith = null, conflictReason = null) {
+            function collect(fileName, pairedWith = null, conflictReason = null) {
                 const source = safePath(sourcePath, fileName);
-                const target = safePath(outputDir, fileName);
-                if (!source || !target) throw new Error('路径越界');
-                const sourceExists = fsModule.lstatSync(source, { throwIfNoEntry: false })?.isFile() === true;
-                let targetExists;
-                try {
-                    targetExists = !!fsModule.lstatSync(target, { throwIfNoEntry: false });
-                } catch (error) {
-                    throw Object.assign(error, { directoryUnavailable: true });
-                }
+                if (!source) throw new Error('路径越界');
                 const decision = pairedWith && decisions.get(fileKey(fileName));
                 const included = !pairedWith || (conflictReason ? decision === 'include' : decision !== 'exclude');
-                let action = 'copy';
-                if (conflictReason && !included) action = 'conflict';
-                else if (!sourceExists) action = 'missing_source';
-                else if (targetExists && !overwrite) action = 'skip_exists';
-                entries.push({
-                    fileName, role: pairedWith ? 'paired' : 'primary', pairedWith, sourceExists, targetExists,
-                    action, conflictReason, conflictDetail: details[conflictReason] ?? null, included,
-                });
+                rawEntries.push({ fileName, pairedWith, conflictReason, included });
             }
             for (const file of primary.values()) {
-                add(file);
+                collect(file);
                 if (!includePairedFiles) continue;
                 const siblings = [...(groups.get(stemKey(file))?.values() ?? [])];
                 const format = formatOf(file);
@@ -385,19 +371,102 @@ function createExportService({ fsModule = fs, pathModule = path } = {}) {
                     if (verdict === 'reject') reason = 'paired_rejected';
                     else if (locked.get(fileKey(pair)) && verdict !== 'keep') reason = 'manual_conflict';
                     else if (multipleRaw) reason = 'multiple_raw_pairs';
-                    add(pair, file, reason);
+                    collect(pair, file, reason);
                 }
             }
+
+            // Detect cross-directory stem collisions (e.g. CardA/IMG_0001.JPG & CardB/IMG_0001.JPG).
+            const dirsByBaseStem = new Map();
+            for (const item of rawEntries) {
+                const rel = normalizeRelPath(item.fileName);
+                const parsed = path.posix.parse(rel);
+                const baseStemKey = fileKey(parsed.name);
+                if (!dirsByBaseStem.has(baseStemKey)) dirsByBaseStem.set(baseStemKey, new Set());
+                dirsByBaseStem.get(baseStemKey).add(fileKey(parsed.dir));
+            }
+            let crossDirDuplicateCount = 0;
+            for (const dirSet of dirsByBaseStem.values()) {
+                if (dirSet.size > 1) crossDirDuplicateCount += 1;
+            }
+
+            // Compute target relative path per entry. In flatten mode, same-dir RAW+JPG pairs
+            // receive the same disambiguated prefix so Lightroom / post-production pairing stays intact.
+            const assignedStemByDirStem = new Map();
+            const usedFlatStems = new Set();
+            const sanitizePrefix = (dir) => String(dir || '')
+                .replace(/[\\/]+/g, '_')
+                .replace(/[^\p{L}\p{N}_-]+/gu, '_')
+                .replace(/^_+|_+$/g, '') || 'root';
+
+            function resolveTargetFileName(fileName) {
+                const rel = normalizeRelPath(fileName);
+                if (pathStrategy !== 'flatten') return rel;
+                const parsed = path.posix.parse(rel);
+                const baseStemKey = fileKey(parsed.name);
+                const dirStemKey = stemKey(rel);
+                const collidesAcrossDirs = (dirsByBaseStem.get(baseStemKey)?.size || 0) > 1;
+                if (!collidesAcrossDirs) {
+                    return parsed.base;
+                }
+                if (assignedStemByDirStem.has(dirStemKey)) {
+                    return `${assignedStemByDirStem.get(dirStemKey)}${parsed.ext}`;
+                }
+                const prefix = sanitizePrefix(parsed.dir);
+                let candidateStem = `${prefix}__${parsed.name}`;
+                let suffix = 2;
+                while (usedFlatStems.has(fileKey(candidateStem))) {
+                    candidateStem = `${prefix}__${parsed.name}_${suffix++}`;
+                }
+                usedFlatStems.add(fileKey(candidateStem));
+                assignedStemByDirStem.set(dirStemKey, candidateStem);
+                return `${candidateStem}${parsed.ext}`;
+            }
+
+            const entries = [];
+            for (const { fileName, pairedWith, conflictReason, included } of rawEntries) {
+                const targetFileName = resolveTargetFileName(fileName);
+                const source = safePath(sourcePath, fileName);
+                const target = safePath(outputDir, targetFileName);
+                if (!source || !target) throw new Error('路径越界');
+                const sourceExists = fsModule.lstatSync(source, { throwIfNoEntry: false })?.isFile() === true;
+                let targetExists;
+                try {
+                    targetExists = !!fsModule.lstatSync(target, { throwIfNoEntry: false });
+                } catch (error) {
+                    throw Object.assign(error, { directoryUnavailable: true });
+                }
+                let action = 'copy';
+                if (conflictReason && !included) action = 'conflict';
+                else if (!sourceExists) action = 'missing_source';
+                else if (targetExists && !overwrite) action = 'skip_exists';
+                entries.push({
+                    fileName,
+                    targetFileName,
+                    renamed: pathStrategy === 'flatten' && targetFileName !== path.posix.basename(normalizeRelPath(fileName)),
+                    role: pairedWith ? 'paired' : 'primary',
+                    pairedWith,
+                    sourceExists,
+                    targetExists,
+                    action,
+                    conflictReason,
+                    conflictDetail: details[conflictReason] ?? null,
+                    included,
+                });
+            }
+
             const included = entries.filter(e => e.included);
             const conflicts = entries.filter(e => e.conflictReason);
+            const renamedCount = included.filter(e => e.renamed).length;
             return {
                 success: true, planId: randomUUID(), sourcePath, outputDir, includePairedFiles, overwrite,
+                ...(pathStrategy === 'flatten' && { pathStrategy }),
                 entries, conflicts, unmatchedPrimaryFiles,
                 summary: {
                     primaryCount: primary.size, pairedCount: included.length - primary.size, totalFiles: included.length,
                     willCopyCount: included.filter(e => e.action === 'copy').length,
                     willSkipExistsCount: included.filter(e => e.action === 'skip_exists').length,
                     conflictCount: conflicts.length, missingSourceCount: included.filter(e => !e.sourceExists).length,
+                    ...(pathStrategy === 'flatten' && { crossDirDuplicateCount, renamedCount }),
                 },
             };
         } catch (error) {
@@ -448,10 +517,10 @@ function createExportService({ fsModule = fs, pathModule = path } = {}) {
         } catch (error) {
             return { success: false, directoryUnavailable: true, error: error.message, items: [] };
         }
-        const items = targets.map(({ fileName, role, pairedWith, targetExists }) => {
+        const items = targets.map(({ fileName, targetFileName, role, pairedWith, targetExists }) => {
             const source = safePath(sourcePath, fileName);
-            const targetPath = safePath(outputDir, fileName);
-            const item = { fileName, role, pairedWith, targetPath };
+            const targetPath = safePath(outputDir, targetFileName || fileName);
+            const item = { fileName, targetFileName: targetFileName || fileName, role, pairedWith, targetPath };
             // Even with overwrite enabled, do not replace a file first seen after confirmation.
             const replace = overwrite && targetExists !== false;
             try {

@@ -88,7 +88,10 @@ function createProjectStateStore({ app, fsModule = fs, pathModule = path, onProj
     function summary(project) {
         const { projectPath, projectMeta, updatedAt, importedAt } = project;
         if (projectMeta) return withDirectoryStatus({ projectPath, projectMeta, updatedAt, importedAt });
-        const { scanResults, photoFiles, processedPhotos, overrides, photoMeta, burstReviews, deliverables, ...legacy } = project;
+        const {
+            scanResults, photoFiles, processedPhotos, overrides, photoMeta, burstReviews,
+            deliverables, cameraOffsets, personOverrides, sceneOverrides, ...legacy
+        } = project;
         return withDirectoryStatus(legacy);
     }
 
@@ -153,12 +156,19 @@ function createProjectStateStore({ app, fsModule = fs, pathModule = path, onProj
             const previous = read();
             const state = { recentProjectPath: '', projects: { ...previous.projects } };
             state.recentProjectPath = projectPath;
-            const priorReviews = previous.projects[projectPath]?.burstReviews;
-            const priorDeliverables = previous.projects[projectPath]?.deliverables;
+            const priorProject = previous.projects[projectPath];
+            const priorReviews = priorProject?.burstReviews;
+            const priorDeliverables = priorProject?.deliverables;
+            const priorCameraOffsets = priorProject?.cameraOffsets;
+            const priorPersonOverrides = priorProject?.personOverrides;
+            const priorSceneOverrides = priorProject?.sceneOverrides;
             state.projects[projectPath] = {
                 ...projectState,
                 ...(projectState.burstReviews == null && priorReviews && { burstReviews: priorReviews }),
                 ...(projectState.deliverables == null && priorDeliverables && { deliverables: priorDeliverables }),
+                ...(projectState.cameraOffsets == null && priorCameraOffsets && { cameraOffsets: priorCameraOffsets }),
+                ...(projectState.personOverrides == null && priorPersonOverrides && { personOverrides: priorPersonOverrides }),
+                ...(projectState.sceneOverrides == null && priorSceneOverrides && { sceneOverrides: priorSceneOverrides }),
                 projectPath,
                 updatedAt: new Date().toISOString(),
             };

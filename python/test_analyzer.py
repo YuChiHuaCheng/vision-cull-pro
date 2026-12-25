@@ -7,7 +7,8 @@ import cv2
 import numpy as np
 
 from analyzer import (assess_exposure, apply_exposure_review, assess_photo, combine_eye_evidence,
-                      compute_histogram, process_image, usable_face)
+                      compute_face_descriptor, compute_histogram, compute_scene_signature,
+                      process_image, usable_face)
 
 
 def face(focus, state='open', area=0.1):
@@ -300,3 +301,50 @@ class CullingTests(unittest.TestCase):
             after = assess_photo(gray, [], 200, low_light=True)
             self.assertEqual(before['verdict'] == 'reject', after['verdict'] == 'reject')
             self.assertEqual(assess_photo(gray, [face(120)], 200, low_light=True)['verdict'], 'review')
+
+    def test_face_descriptor_and_scene_signature_distinguish_subjects_and_scenes(self):
+        # Construct two visually distinct synthetic faces and a brightness-shifted variant of face A
+        face_a = np.full((96, 96, 3), (120, 150, 210), dtype=np.uint8)
+        face_a[0:24, :] = (25, 30, 35)       # dark hair top
+        face_a[32:44, 18:36] = (40, 40, 40)  # left eye
+        face_a[32:44, 60:78] = (40, 40, 40)  # right eye
+        face_a[68:78, 32:64] = (70, 80, 190) # mouth
+
+        face_a_bright = np.clip(face_a.astype(np.int32) + 28, 0, 255).astype(np.uint8)
+
+        face_b = np.full((96, 96, 3), (170, 185, 195), dtype=np.uint8)
+        face_b[0:20, :] = (160, 200, 220)    # bright blonde/white hair
+        face_b[48:88, 12:84] = (50, 55, 60)  # dark beard lower half
+
+        desc_a = compute_face_descriptor(face_a, (0, 0, 96, 96))
+        desc_a2 = compute_face_descriptor(face_a_bright, (0, 0, 96, 96))
+        desc_b = compute_face_descriptor(face_b, (0, 0, 96, 96))
+        self.assertEqual(len(desc_a), 48)
+        self.assertAlmostEqual(float(np.linalg.norm(desc_a)), 1.0, places=2)
+        sim_same = float(np.dot(desc_a, desc_a2))
+        sim_diff = float(np.dot(desc_a, desc_b))
+        self.assertGreater(sim_same, 0.90)
+        self.assertGreater(sim_same - sim_diff, 0.25)
+
+        # Scene signatures: outdoor lawn vs warm indoor hall
+        outdoor = np.zeros((120, 160, 3), dtype=np.uint8)
+        outdoor[:40, :] = (230, 180, 120)    # blue sky (BGR)
+        outdoor[40:, :] = (50, 175, 65)      # green grass
+        outdoor_2 = np.clip(outdoor.astype(np.int32) + 12, 0, 255).astype(np.uint8)
+
+        indoor = np.zeros((120, 160, 3), dtype=np.uint8)
+        indoor[:60, :] = (30, 45, 80)        # dim warm ceiling
+        indoor[60:, :] = (50, 120, 210)      # warm amber banquet floor
+
+        sig_o1 = compute_scene_signature(outdoor)
+        sig_o2 = compute_scene_signature(outdoor_2)
+        sig_in = compute_scene_signature(indoor)
+        self.assertEqual(len(sig_o1), 24)
+        self.assertAlmostEqual(float(np.linalg.norm(sig_o1)), 1.0, places=2)
+        self.assertGreater(float(np.dot(sig_o1, sig_o2)), 0.95)
+        self.assertLess(float(np.dot(sig_o1, sig_in)), 0.55)
+
+        # process_image includes both scene_signature and face descriptor
+        res = self.analyze_boxes([dict(bounds=(20, 20, 84, 84), confidence=0.9)], width=512)
+        self.assertEqual(len(res['scene_signature']), 24)
+        self.assertEqual(len(res['faces'][0]['descriptor']), 48)

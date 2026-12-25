@@ -107,6 +107,142 @@ def face_blur_score(gray, bounds):
     return float(cv2.Laplacian(face_roi, cv2.CV_64F).var())
 
 
+def compute_scene_signature(img):
+    """Compact 24-dim L2-normalized spatial color/lighting signature for scene segmentation."""
+    if not isinstance(img, np.ndarray) or img.ndim != 3 or img.size == 0:
+        return None
+    small = cv2.resize(img, (64, 48), interpolation=cv2.INTER_AREA)
+    lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(np.float32)
+    hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
+
+    features = []
+    # 3 horizontal bands (top / mid / bottom) x 5 centered LAB+S stats = 15 dims
+    for band_idx in range(3):
+        y1 = band_idx * 16
+        y2 = (band_idx + 1) * 16
+        lab_band = lab[y1:y2, :, :]
+        hsv_band = hsv[y1:y2, :, :]
+        l_ch = (lab_band[:, :, 0] / 255.0) - 0.5
+        a_ch = (lab_band[:, :, 1] - 128.0) / 128.0
+        b_ch = (lab_band[:, :, 2] - 128.0) / 128.0
+        s_ch = (hsv_band[:, :, 1].astype(np.float32) / 255.0) - 0.35
+        features.extend([
+            float(l_ch.mean()) * 1.4,
+            float(l_ch.std()),
+            float(a_ch.mean()) * 2.2,
+            float(b_ch.mean()) * 2.2,
+            float(s_ch.mean()) * 1.2,
+        ])
+
+    # 6-bin coarse hue histogram (weighted by saturation, centered) + 3 global tone stats = 9 dims
+    hue = hsv[:, :, 0]
+    sat = hsv[:, :, 1].astype(np.float32) / 255.0
+    hist = np.zeros(6, dtype=np.float32)
+    bin_idx = np.minimum(5, (hue.astype(np.int32) * 6) // 180)
+    np.add.at(hist, bin_idx.ravel(), sat.ravel())
+    hist_sum = float(hist.sum())
+    if hist_sum > 1e-5:
+        hist = (hist / hist_sum - (1.0 / 6.0)) * 1.5
+    features.extend(hist.tolist())
+
+    l_all = (lab[:, :, 0] / 255.0) - 0.5
+    features.extend([
+        float(np.percentile(l_all, 15)),
+        float(np.percentile(l_all, 50)),
+        float(np.percentile(l_all, 85)),
+    ])
+
+    vec = np.asarray(features, dtype=np.float32)
+    norm = float(np.linalg.norm(vec))
+    if norm <= 1e-6:
+        return None
+    vec /= norm
+    return [round(float(x), 4) for x in vec.tolist()]
+
+
+def compute_face_descriptor(img, bounds, landmarks_5=None):
+    """Compact 48-dim illumination-normalized face appearance descriptor for offline clustering."""
+    if not isinstance(img, np.ndarray) or img.ndim != 3 or img.size == 0:
+        return None
+    x1, y1, x2, y2 = map(int, bounds)
+    roi = img[y1:y2, x1:x2]
+    if roi.size == 0 or roi.shape[0] < 8 or roi.shape[1] < 8:
+        return None
+
+    # Deskew roll using eye landmarks when YuNet provides valid 5-point landmarks.
+    if landmarks_5 and len(landmarks_5) >= 2:
+        rx, ry = landmarks_5[0]
+        lx, ly = landmarks_5[1]
+        dx = lx - rx
+        dy = ly - ry
+        if abs(dx) > 2.0:
+            angle = math.degrees(math.atan2(dy, dx))
+            if abs(angle) > 2.0 and abs(angle) < 42.0:
+                rh, rw = roi.shape[:2]
+                mat = cv2.getRotationMatrix2D((rw / 2.0, rh / 2.0), angle, 1.0)
+                roi = cv2.warpAffine(roi, mat, (rw, rh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+    # Trim outer padding to focus on the face interior instead of background pixels.
+    rh, rw = roi.shape[:2]
+    mx = int(rw * 0.12)
+    my = int(rh * 0.12)
+    inner = roi[my:max(my + 4, rh - my), mx:max(mx + 4, rw - mx)]
+    if inner.size == 0:
+        inner = roi
+
+    aligned = cv2.resize(inner, (32, 32), interpolation=cv2.INTER_AREA)
+    lab = cv2.cvtColor(aligned, cv2.COLOR_BGR2LAB).astype(np.float32)
+    l_raw = lab[:, :, 0]
+    l_norm = (l_raw - float(l_raw.mean())) / (float(l_raw.std()) + 12.0)
+
+    gx = cv2.Sobel(l_norm, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(l_norm, cv2.CV_32F, 0, 1, ksize=3)
+    gmag = np.sqrt(gx * gx + gy * gy)
+
+    features = []
+    # 4x4 grid of normalized L mean & gradient magnitude mean = 32 dims
+    for r in range(4):
+        for c in range(4):
+            cell_l = l_norm[r * 8:(r + 1) * 8, c * 8:(c + 1) * 8]
+            cell_g = gmag[r * 8:(r + 1) * 8, c * 8:(c + 1) * 8]
+            features.append(float(cell_l.mean()))
+            features.append(float(cell_g.mean()) * 0.65)
+
+    # 2x2 grid of skin/hair LAB chroma means (a, b) = 8 dims
+    a_ch = (lab[:, :, 1] - 128.0) / 64.0
+    b_ch = (lab[:, :, 2] - 128.0) / 64.0
+    for r in range(2):
+        for c in range(2):
+            features.append(float(a_ch[r * 16:(r + 1) * 16, c * 16:(c + 1) * 16].mean()))
+            features.append(float(b_ch[r * 16:(r + 1) * 16, c * 16:(c + 1) * 16].mean()))
+
+    # Horizontal & vertical structure profiles (eyes/nose/mouth bands & symmetry) = 8 dims
+    upper_l = l_norm[:10, :]
+    eye_l = l_norm[10:18, :]
+    mid_l = l_norm[18:24, :]
+    lower_l = l_norm[24:, :]
+    left_half = l_norm[:, :16]
+    right_half = np.fliplr(l_norm[:, 16:])
+    symmetry = float(np.mean(np.abs(left_half - right_half)))
+    features.extend([
+        float(upper_l.mean() - eye_l.mean()),
+        float(eye_l.std()),
+        float(mid_l.mean() - lower_l.mean()),
+        float(lower_l.std()),
+        symmetry,
+        float(a_ch[8:24, 8:24].mean()),
+        float(b_ch[8:24, 8:24].mean()),
+        float(np.clip((rw / max(1.0, float(rh))) - 0.85, -0.5, 0.5)),
+    ])
+
+    vec = np.asarray(features, dtype=np.float32)
+    norm = float(np.linalg.norm(vec))
+    if norm <= 1e-6:
+        return None
+    vec /= norm
+    return [round(float(x), 4) for x in vec.tolist()]
+
+
 def compute_histogram(img, gray, bins=64):
     def normalized(image, channel):
         if not image.size:
@@ -276,10 +412,14 @@ class OnnxVisionPipeline:
             if confidence < FACE_CONFIDENCE:
                 continue
             bounds = padded_bounds(x, y, x + fw, y + fh, w, h, ratio=0.22)
+            landmarks_5 = None
+            if len(face) >= 14:
+                landmarks_5 = [(float(face[4 + i * 2]), float(face[5 + i * 2])) for i in range(5)]
             detections.append({
                 'bounds': bounds,
                 'confidence': confidence,
                 'detector': 'yunet',
+                'landmarks_5': landmarks_5,
             })
 
         detections.sort(key=lambda item: (item['confidence'], bounds_area(item['bounds'])), reverse=True)
@@ -398,6 +538,7 @@ def build_face_result(img, gray, detection, face_mesh, blur_threshold, onnx_pipe
     eye = analyze_eye_state(img, bounds, face_mesh, onnx_pipeline)
     fm = face_blur_score(gray, bounds)
     needs_review = eye['eye_state'] in ('closed', 'uncertain')
+    descriptor = compute_face_descriptor(img, bounds, detection.get('landmarks_5'))
 
     return {
         'bbox': [x1, y1, x2, y2],
@@ -421,6 +562,7 @@ def build_face_result(img, gray, detection, face_mesh, blur_threshold, onnx_pipe
         'landmark_confidence': eye['landmark_confidence'],
         'needs_review': needs_review,
         'eye_results': eye['eye_results'],
+        'descriptor': descriptor,
         **{f"{item['eye']}_open_prob": item.get('open_prob') for item in eye['eye_results']},
     }
 
@@ -724,6 +866,7 @@ def process_image(img_path, blur_threshold, face_mesh, onnx_pipeline, include_fa
     result['image_size'] = {'width': int(img_w), 'height': int(img_h)}
     result['dhash'] = dhash
     result['histogram'] = compute_histogram(img, gray, 64)
+    result['scene_signature'] = compute_scene_signature(img)
     result['model_status'] = model_status
     return apply_exposure_review(result, exposure)
 

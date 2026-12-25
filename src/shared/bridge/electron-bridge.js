@@ -92,6 +92,13 @@ export const Bridge = {
         };
     },
 
+    getBatchCameraMetadata: async (projectPath, fileNames = []) => {
+        if (window.electronAPI?.getBatchCameraMetadata) {
+            return await window.electronAPI.getBatchCameraMetadata(projectPath, fileNames);
+        }
+        return { success: true, items: {} };
+    },
+
     selectFolder: async () => {
         if (window.electronAPI) return await window.electronAPI.selectFolder();
         return { success: true, path: "/mock/macOS/Photos/Event" };
@@ -368,7 +375,7 @@ export const Bridge = {
         return {
             status: 'idle',
             repo: 'YuChiHuaCheng/vision-cull-pro',
-            currentVersion: '1.5.0',
+            currentVersion: '1.7.0',
             latestVersion: null,
             releaseName: null,
             releaseNotes: '',
@@ -390,7 +397,7 @@ export const Bridge = {
         return {
             ...(await Bridge.getUpdateStatus()),
             status: 'up-to-date',
-            latestVersion: '1.5.0',
+            latestVersion: '1.7.0',
             checkedAt: new Date().toISOString(),
         };
     },

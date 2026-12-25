@@ -17,6 +17,9 @@ import { Bridge } from '../shared/bridge/electron-bridge';
 import { buildStats, mergeScanResultsBatch, normalizeScanResult, resolveVerdict, resultMapFromScanResults, VERDICTS } from '../shared/results/photo-results';
 import { buildFolderIndex } from '../shared/results/folder-tree';
 import { normalizeDeliverablesList } from '../shared/results/deliverables';
+import { normalizeCameraOffsets } from '../shared/results/timeline-sync';
+import { normalizePersonOverrides } from '../shared/results/person-clusters';
+import { normalizeSceneOverrides } from '../shared/results/scene-segments';
 
 const STORAGE_KEYS = {
     preferences: 'visioncull-preferences',
@@ -175,6 +178,10 @@ export default function App() {
     const [photoMeta, setPhotoMeta] = useState({});
     const [burstReviews, setBurstReviews] = useState({});
     const [deliverables, setDeliverables] = useState([]);
+    const [cameraOffsets, setCameraOffsets] = useState({});
+    const [personOverrides, setPersonOverrides] = useState(() => normalizePersonOverrides(null));
+    const [sceneOverrides, setSceneOverrides] = useState(() => normalizeSceneOverrides(null));
+    const [isBackfillingCameraMeta, setIsBackfillingCameraMeta] = useState(false);
     const [pageToast, setPageToast] = useState(null); // { id, page, text, tone }
     const showPageToast = (text, { page, tone = 'info' } = {}) => {
         if (!text) { setPageToast(null); return; }
@@ -372,6 +379,10 @@ export default function App() {
         setPhotoMeta({});
         setBurstReviews({});
         setDeliverables([]);
+        setCameraOffsets({});
+        setPersonOverrides(normalizePersonOverrides(null));
+        setSceneOverrides(normalizeSceneOverrides(null));
+        setIsBackfillingCameraMeta(false);
         hasUnsavedBurstDraftsRef.current = 0;
         setPreviewPaths({});
         setListing((prev) => prev?.path === currentProjectPath ? prev : null);
@@ -411,6 +422,9 @@ export default function App() {
             setOverrides((prev) => ({ ...edits.overrides, ...prev }));
             setBurstReviews((prev) => ({ ...(savedProject.burstReviews || {}), ...prev }));
             setDeliverables(normalizeDeliverablesList(savedProject.deliverables));
+            setCameraOffsets(normalizeCameraOffsets(savedProject.cameraOffsets));
+            setPersonOverrides(normalizePersonOverrides(savedProject.personOverrides));
+            setSceneOverrides(normalizeSceneOverrides(savedProject.sceneOverrides));
             setPhotoMeta((prev) => {
                 const merged = { ...edits.photoMeta };
                 for (const [file, meta] of Object.entries(prev)) merged[file] = { ...merged[file], ...meta };
@@ -499,7 +513,8 @@ export default function App() {
             clearTimeout(pendingSave.current?.timer);
             pendingSave.current = null;
             const snapshot = [currentProjectPath, currentProject.name, currentProject.lastOpenedAt, isScanning,
-                preferences, filterConfig, photoFiles, listedFiles, processedPhotos, scanResults, overrides, photoMeta, burstReviews, deliverables];
+                preferences, filterConfig, photoFiles, listedFiles, processedPhotos, scanResults, overrides, photoMeta,
+                burstReviews, deliverables, cameraOffsets, personOverrides, sceneOverrides];
             if (snapshot.every((item, i) => item === lastSnapshot.current?.[i])) return;
             const resultsByFile = resultMapFromScanResults(scanResults);
             const visiblePhotos = listedFiles || (photoFiles.length ? photoFiles : processedPhotos);
@@ -529,7 +544,11 @@ export default function App() {
                 },
             };
 
-            const state = { projectMeta, preferences, filterConfig, photoFiles: visiblePhotos, processedPhotos, scanResults, overrides, photoMeta, burstReviews, deliverables };
+            const state = {
+                projectMeta, preferences, filterConfig, photoFiles: visiblePhotos, processedPhotos,
+                scanResults, overrides, photoMeta, burstReviews, deliverables,
+                cameraOffsets, personOverrides, sceneOverrides,
+            };
             lastSnapshot.current = snapshot;
             projectMeta.updatedAt = new Date().toISOString();
             try {
@@ -544,7 +563,7 @@ export default function App() {
         const timer = setTimeout(save, 300);
         pendingSave.current = { timer, save };
         return () => clearTimeout(timer);
-    }, [projectStateHydrated, loadedProjectPath, currentProjectPath, currentProject, isScanning, preferences, filterConfig, photoFiles, listedFiles, processedPhotos, scanResults, overrides, photoMeta, burstReviews, deliverables]);
+    }, [projectStateHydrated, loadedProjectPath, currentProjectPath, currentProject, isScanning, preferences, filterConfig, photoFiles, listedFiles, processedPhotos, scanResults, overrides, photoMeta, burstReviews, deliverables, cameraOffsets, personOverrides, sceneOverrides]);
 
     const metadataPath = activePage === 'culling' && currentProjectPath && selectedPhoto
         ? `${currentProjectPath}/${selectedPhoto}` : '';
@@ -1222,6 +1241,53 @@ ${error.message}`);
         [listedFiles, loadedProjectPath, currentProjectPath, photoFiles]
     );
 
+    const handleBackfillCameraMetadata = async () => {
+        if (!currentProjectPath || currentProjectPath.startsWith('/mock/') || !currentPhotosList.length || isBackfillingCameraMeta) return;
+        setIsBackfillingCameraMeta(true);
+        try {
+            const res = await Bridge.getBatchCameraMetadata(currentProjectPath, currentPhotosList);
+            if (!res?.success) {
+                showPageToast(res?.error || '读取机身 EXIF 失败', { page: 'culling', tone: 'danger' });
+                return;
+            }
+            const items = res.items || {};
+            const camerasFound = new Set();
+            let updatedCount = 0;
+            setScanResults((prev) => prev.map((entry) => {
+                const meta = items[entry.fileName];
+                if (!meta) return entry;
+                if (meta.camera) camerasFound.add(meta.camera);
+                const nextCaptured = Number.isFinite(meta.capturedAtMs) ? meta.capturedAtMs : entry.capturedAtMs;
+                if (
+                    meta.camera === entry.camera
+                    && meta.cameraSerial === entry.cameraSerial
+                    && meta.lens === entry.lens
+                    && nextCaptured === entry.capturedAtMs
+                ) {
+                    return entry;
+                }
+                updatedCount += 1;
+                return {
+                    ...entry,
+                    camera: meta.camera || entry.camera || null,
+                    cameraSerial: meta.cameraSerial || entry.cameraSerial || null,
+                    lens: meta.lens || entry.lens || null,
+                    capturedAtMs: nextCaptured,
+                };
+            }));
+            showPageToast(
+                camerasFound.size > 0
+                    ? `已更新 ${updatedCount} 张照片的机身与时间线信息（识别到 ${camerasFound.size} 台机身）`
+                    : `已扫描 ${Object.keys(items).length} 张照片，未检出相机型号 EXIF`,
+                { page: 'culling', tone: 'info' }
+            );
+        } catch (error) {
+            showPageToast(`读取机身 EXIF 失败：${error?.message || '请稍后重试'}`, { page: 'culling', tone: 'danger' });
+        } finally {
+            setIsBackfillingCameraMeta(false);
+        }
+    };
+
     const resultsByFileMap = useMemo(
         () => resultMapFromScanResults(scanResults),
         [scanResults]
@@ -1396,6 +1462,14 @@ ${error.message}`);
                             applyBurstReviewsBatch={applyBurstReviewsBatch}
                             deliverables={deliverables}
                             setDeliverables={setDeliverables}
+                            cameraOffsets={cameraOffsets}
+                            setCameraOffsets={setCameraOffsets}
+                            personOverrides={personOverrides}
+                            setPersonOverrides={setPersonOverrides}
+                            sceneOverrides={sceneOverrides}
+                            setSceneOverrides={setSceneOverrides}
+                            isBackfillingCameraMeta={isBackfillingCameraMeta}
+                            onBackfillCameraMetadata={handleBackfillCameraMetadata}
                             onDraftCountChange={(count) => { hasUnsavedBurstDraftsRef.current = count; }}
                             onStartScan={handleStartScan}
                             onInspectRemainingFaces={handleInspectRemainingFaces}

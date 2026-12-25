@@ -48,6 +48,7 @@ import KeepBestPreviewModal from './KeepBestPreviewModal';
 import ExportReviewModal from './ExportReviewModal';
 import CrossFrameFaceModal from './CrossFrameFaceModal';
 import DeliverablesDrawer from './DeliverablesDrawer';
+import SmartOrganizeDrawer from './SmartOrganizeDrawer';
 import RollingCounter from '../../shared/motion/RollingCounter';
 import RightDrawer from '../../shared/motion/RightDrawer';
 import PageToast from '../../shared/motion/PageToast';
@@ -91,6 +92,9 @@ import {
     expandPairedFiles,
     inspectPairConflict,
 } from '../../shared/results/raw-jpg-pairs';
+import { buildCameraRoster } from '../../shared/results/timeline-sync';
+import { clusterProjectFaces } from '../../shared/results/person-clusters';
+import { buildSceneSegments } from '../../shared/results/scene-segments';
 import {
     buildXmpResults,
     countDecisions,
@@ -127,6 +131,9 @@ function sourceBadgeMeta(source) {
     }
     if (source === DECISION_SOURCES.BATCH_KEEP_BEST) {
         return { label: '批量留最佳', locked: false, className: 'border-app-border-strong bg-input text-app-text-secondary' };
+    }
+    if (source === DECISION_SOURCES.SMART_ADJUST) {
+        return { label: '智能配额', locked: false, className: 'border-app-border-strong bg-input text-app-text-secondary' };
     }
     if (source === DECISION_SOURCES.MACHINE) {
         return { label: '机器建议', locked: false, className: 'border-app-border bg-input text-app-text-tertiary' };
@@ -759,6 +766,14 @@ export default function PhotoCullingPage({
     setPhotoRating,
     deliverables = [],
     setDeliverables,
+    cameraOffsets = {},
+    setCameraOffsets,
+    personOverrides = {},
+    setPersonOverrides,
+    sceneOverrides = {},
+    setSceneOverrides,
+    isBackfillingCameraMeta = false,
+    onBackfillCameraMetadata,
     shortcutScheme = 'lightroom',
     shortcutPlatform = detectPlatform(),
     keybindings = null,
@@ -819,6 +834,10 @@ export default function PhotoCullingPage({
     const [crossFrameModal, setCrossFrameModal] = useState(null); // { group, anchorFile, faceEntry } | null
     const [crossFrameManualOverrides, setCrossFrameManualOverrides] = useState({}); // { [anchorKey]: { [fileName]: { faceKey?, box } } }
     const [deliverablesOpen, setDeliverablesOpen] = useState(false);
+    const [organizeDrawerTab, setOrganizeDrawerTab] = useState(null); // null | 'cameras' | 'people' | 'scenes'
+    const [cameraFilter, setCameraFilter] = useState('all'); // 'all' | cameraKey
+    const [personFilter, setPersonFilter] = useState('all'); // 'all' | 'protagonists' | clusterId
+    const [sceneFilter, setSceneFilter] = useState('all'); // 'all' | sceneId
     const [combineRawJpg, setCombineRawJpg] = useState(() => localStorage.getItem('visioncull-combine-raw-jpg') !== 'off');
     useEffect(() => { try { localStorage.setItem('visioncull-combine-raw-jpg', combineRawJpg ? 'on' : 'off'); } catch {} }, [combineRawJpg]);
     const [pairPreferredFormat, setPairPreferredFormat] = useState(() => localStorage.getItem('visioncull-pair-pref-fmt') || 'jpg');
@@ -987,9 +1006,30 @@ export default function PhotoCullingPage({
         }),
         [photos, pairIndex, combineRawJpg, pairFormatOverrides]
     );
+    const cameraRoster = useMemo(
+        () => buildCameraRoster(projectCards, resultsByFile, cameraOffsets),
+        [projectCards, resultsByFile, cameraOffsets]
+    );
     const { groups, groupByFile, summary } = useMemo(
-        () => buildBurstGroups(projectCards, resultsByFile),
-        [projectCards, resultsByFile]
+        () => buildBurstGroups(projectCards, resultsByFile, {
+            cameraOffsets,
+            cameraByFile: cameraRoster.cameraByFile,
+        }),
+        [projectCards, resultsByFile, cameraOffsets, cameraRoster.cameraByFile]
+    );
+    const personIndex = useMemo(
+        () => clusterProjectFaces(projectCards, resultsByFile, overrides, personOverrides),
+        [projectCards, resultsByFile, overrides, personOverrides]
+    );
+    const sceneIndex = useMemo(
+        () => buildSceneSegments(projectCards, resultsByFile, {
+            overrides,
+            cameraOffsets,
+            cameraByFile: cameraRoster.cameraByFile,
+            burstGroupByFile: groupByFile,
+            sceneOverrides,
+        }),
+        [projectCards, resultsByFile, overrides, cameraOffsets, cameraRoster.cameraByFile, groupByFile, sceneOverrides]
     );
 
     const burstEval = useMemo(
@@ -1040,26 +1080,50 @@ export default function PhotoCullingPage({
     }, [currentFolderPath, effectiveFolderIndex.hasSubfolders, includeSubfolderPhotos, currentFolderNode, photos, pairIndex, combineRawJpg, config.fileTypes, pairFormatOverrides]);
 
     const metaFilter = (minRating || flaggedOnly || pickRoleFilter !== 'all') ? photoMeta : null;
+    const activeSceneFiles = useMemo(() => {
+        if (sceneFilter === 'all') return null;
+        const seg = sceneIndex.byId.get(sceneFilter);
+        return seg ? new Set(seg.files) : null;
+    }, [sceneFilter, sceneIndex.byId]);
+    const activePersonFiles = useMemo(() => {
+        if (personFilter === 'all') return null;
+        if (personFilter === 'protagonists') return personIndex.protagonistPhotoSet;
+        const cluster = personIndex.byId.get(personFilter);
+        return cluster ? new Set(cluster.photoFiles) : null;
+    }, [personFilter, personIndex.byId, personIndex.protagonistPhotoSet]);
+
     const ratedPhotos = useMemo(() => {
         const term = query.trim().toLowerCase();
         const types = config.fileTypes;
-        if (!burstOnly && !facesOnly && !metaFilter && !term && types.length === 3) return folderScopedPhotos;
+        if (
+            !burstOnly && !facesOnly && !metaFilter && !term && types.length === 3
+            && cameraFilter === 'all' && !activePersonFiles && !activeSceneFiles
+        ) return folderScopedPhotos;
         return folderScopedPhotos.filter((file) =>
             (!burstOnly || groupByFile.has(file)) &&
             (!facesOnly || (resultsByFile.get(file)?.faces?.length || 0) > 0) &&
             (!flaggedOnly || metaFilter[file]?.flagged) &&
             (pickRoleFilter === 'all' || matchesPickFilter(metaFilter[file], pickRoleFilter)) &&
             (!minRating || (metaFilter[file]?.rating || 0) >= minRating) &&
+            (cameraFilter === 'all' || cameraRoster.cameraByFile.get(file) === cameraFilter) &&
+            (!activePersonFiles || activePersonFiles.has(file)) &&
+            (!activeSceneFiles || activeSceneFiles.has(file)) &&
             (!term || file.toLowerCase().includes(term)) &&
             types.includes(inferPhotoType(file).toLowerCase()));
-    }, [folderScopedPhotos, metaFilter, minRating, burstOnly, facesOnly, flaggedOnly, pickRoleFilter, groupByFile, resultsByFile, query, config.fileTypes]);
+    }, [
+        folderScopedPhotos, metaFilter, minRating, burstOnly, facesOnly, flaggedOnly, pickRoleFilter,
+        cameraFilter, cameraRoster.cameraByFile, activePersonFiles, activeSceneFiles,
+        groupByFile, resultsByFile, query, config.fileTypes,
+    ]);
 
     const sorted = useMemo(() => orderPhotos(
         ratedPhotos,
         resultsByFile,
         isScanning && sortMode === 'time' ? 'import' : sortMode,
-        photoMeta
-    ), [ratedPhotos, resultsByFile, sortMode, isScanning, photoMeta]);
+        photoMeta,
+        cameraOffsets,
+        cameraRoster.cameraByFile
+    ), [ratedPhotos, resultsByFile, sortMode, isScanning, photoMeta, cameraOffsets, cameraRoster.cameraByFile]);
     const index = useMemo(() => indexDecisions(sorted, resultsByFile), [sorted, resultsByFile]);
     const stats = useMemo(() => countDecisions(index, overrides), [index, overrides]);
     const { unknown: unknownCount, failed: failedOnlyCount } = stats;
@@ -1177,6 +1241,9 @@ export default function PhotoCullingPage({
         || minRating > 0
         || flaggedOnly
         || pickRoleFilter !== 'all'
+        || cameraFilter !== 'all'
+        || personFilter !== 'all'
+        || sceneFilter !== 'all'
         || facesOnly
         || burstOnly
         || query.trim()
@@ -1186,6 +1253,9 @@ export default function PhotoCullingPage({
         Boolean(query.trim()),
         flaggedOnly,
         pickRoleFilter !== 'all',
+        cameraFilter !== 'all',
+        personFilter !== 'all',
+        sceneFilter !== 'all',
         facesOnly,
         minRating > 0,
         burstOnly,
@@ -1345,6 +1415,9 @@ export default function PhotoCullingPage({
         setFacesOnly(false);
         setFlaggedOnly(false);
         setPickRoleFilter('all');
+        setCameraFilter('all');
+        setPersonFilter('all');
+        setSceneFilter('all');
         setSortMode('time');
         setVerdictFilter('all');
         setQuery('');
@@ -1367,6 +1440,9 @@ export default function PhotoCullingPage({
         minRating,
         flaggedOnly,
         pickRoleFilter,
+        cameraFilter,
+        personFilter,
+        sceneFilter,
         facesOnly,
         burstOnly,
         query,
@@ -1384,6 +1460,9 @@ export default function PhotoCullingPage({
         setMinRating(snap.minRating);
         setFlaggedOnly(snap.flaggedOnly);
         setPickRoleFilter(snap.pickRoleFilter || 'all');
+        setCameraFilter(snap.cameraFilter || 'all');
+        setPersonFilter(snap.personFilter || 'all');
+        setSceneFilter(snap.sceneFilter || 'all');
         setFacesOnly(snap.facesOnly);
         setBurstOnly(snap.burstOnly);
         setQuery(snap.query);
@@ -2738,12 +2817,20 @@ export default function PhotoCullingPage({
         if (pickRoleFilter === 'primary') parts.push('仅主选');
         else if (pickRoleFilter === 'backup') parts.push('仅备选');
         else if (pickRoleFilter === 'picked') parts.push('主选+备选');
+        if (cameraFilter !== 'all') parts.push(cameraFilter);
+        if (personFilter === 'protagonists') parts.push('仅主角');
+        else if (personFilter !== 'all') parts.push(personIndex.byId.get(personFilter)?.name || '指定人物');
+        if (sceneFilter !== 'all') parts.push(sceneIndex.byId.get(sceneFilter)?.title || '指定场景');
         if (facesOnly) parts.push('含人脸');
         if (burstOnly) parts.push('连拍');
         if (query.trim()) parts.push(`「${query.trim()}」`);
         if (config.fileTypes.length < 3) parts.push(config.fileTypes.join('/').toUpperCase());
         return parts.length ? parts.join(' · ') : '当前筛选';
-    }, [verdictFilter, queues, queueFilter, minRating, flaggedOnly, pickRoleFilter, facesOnly, burstOnly, query, config.fileTypes]);
+    }, [
+        verdictFilter, queues, queueFilter, minRating, flaggedOnly, pickRoleFilter,
+        cameraFilter, personFilter, personIndex.byId, sceneFilter, sceneIndex.byId,
+        facesOnly, burstOnly, query, config.fileTypes,
+    ]);
 
     const exportScopeData = useMemo(() => {
         const selectedArr = [...selectedMulti].filter((f) => photos.includes(f));
@@ -3341,6 +3428,70 @@ export default function PhotoCullingPage({
                                         </button>
                                     </label>
                                 </div>
+
+                                {(cameraRoster.knownCameraCount > 0 || personIndex.clusters.length > 0 || sceneIndex.segments.length > 1) && (
+                                    <div className="space-y-2 border-t border-app-border pt-2.5">
+                                        {cameraRoster.knownCameraCount > 0 && (
+                                            <div>
+                                                <div className="field-label">相机机身</div>
+                                                <select
+                                                    aria-label="按相机机身筛选"
+                                                    className="input-field h-7 text-[11px]"
+                                                    value={cameraFilter}
+                                                    onChange={(e) => setCameraFilter(e.target.value)}
+                                                >
+                                                    <option value="all">全部机身 ({cameraRoster.knownCameraCount} 台)</option>
+                                                    {cameraRoster.cameras.map((cam) => (
+                                                        <option key={cam.cameraKey} value={cam.cameraKey}>
+                                                            {cam.label} ({cam.count})
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        )}
+                                        {personIndex.clusters.length > 0 && (
+                                            <div>
+                                                <div className="field-label">人物与主角</div>
+                                                <select
+                                                    aria-label="按人物筛选"
+                                                    className="input-field h-7 text-[11px]"
+                                                    value={personFilter}
+                                                    onChange={(e) => setPersonFilter(e.target.value)}
+                                                >
+                                                    <option value="all">全部人物</option>
+                                                    {personIndex.protagonistIds.length > 0 && (
+                                                        <option value="protagonists">
+                                                            仅看主角 ({personIndex.protagonistPhotoSet.size} 张)
+                                                        </option>
+                                                    )}
+                                                    {personIndex.clusters.slice(0, 20).map((c) => (
+                                                        <option key={c.id} value={c.id}>
+                                                            {c.isProtagonist ? '★ ' : ''}{c.name} ({c.photoCount} 张)
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        )}
+                                        {sceneIndex.segments.length > 1 && (
+                                            <div>
+                                                <div className="field-label">场景分段</div>
+                                                <select
+                                                    aria-label="按场景筛选"
+                                                    className="input-field h-7 text-[11px]"
+                                                    value={sceneFilter}
+                                                    onChange={(e) => setSceneFilter(e.target.value)}
+                                                >
+                                                    <option value="all">全部场景 ({sceneIndex.segments.length} 段)</option>
+                                                    {sceneIndex.segments.map((seg) => (
+                                                        <option key={seg.id} value={seg.id}>
+                                                            {seg.timeRangeLabel} · {seg.title} ({seg.photoCount})
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
                             </div>
                         )}
                     </div>
@@ -3438,13 +3589,38 @@ export default function PhotoCullingPage({
                         </button>
                     )}
 
+                    {/* Conditional Multi-camera / Smart Organize quick pill when active filter or clock offset exists */}
+                    {(cameraFilter !== 'all' || personFilter !== 'all' || sceneFilter !== 'all' || cameraRoster.activeOffsetCount > 0) && (
+                        <button
+                            type="button"
+                            onClick={() => setOrganizeDrawerTab(
+                                personFilter !== 'all' ? 'people' : (sceneFilter !== 'all' ? 'scenes' : 'cameras')
+                            )}
+                            title="打开多机位时间线、人物聚类与场景配额整理"
+                            className="toolbar-chip toolbar-chip-bordered border-accent/45 bg-accent/[0.08] text-accent hover:border-accent"
+                        >
+                            <Layers className="h-3 w-3 shrink-0" />
+                            <span>
+                                {cameraFilter !== 'all'
+                                    ? cameraFilter.slice(0, 12)
+                                    : personFilter === 'protagonists'
+                                        ? '仅主角'
+                                        : personFilter !== 'all'
+                                            ? (personIndex.byId.get(personFilter)?.name || '人物')
+                                            : sceneFilter !== 'all'
+                                                ? (sceneIndex.byId.get(sceneFilter)?.title || '场景').slice(0, 10)
+                                                : `时钟已校准 ${cameraRoster.activeOffsetCount}`}
+                            </span>
+                        </button>
+                    )}
+
                     {/* Overflow menu (⋯): batch keep-best, rescan, grid density, session view toggles, shortcuts */}
                     <div className="relative">
                         <button
                             type="button"
                             aria-label="更多操作"
                             aria-expanded={openPopover === 'more'}
-                            title="更多操作（全项目留最佳 / 重新质检 / 视图选项 / 快捷键）"
+                            title="更多操作（多机位智能整理 / 必交清单 / 全项目留最佳 / 重新质检 / 视图选项）"
                             onClick={() => setOpenPopover((prev) => (prev === 'more' ? null : 'more'))}
                             className={`icon-button ${openPopover === 'more' ? 'border-app-border-strong bg-card-soft text-app-text' : ''}`}
                         >
@@ -3453,6 +3629,24 @@ export default function PhotoCullingPage({
 
                         {openPopover === 'more' && (
                             <div className="popover-panel absolute right-0 top-9 z-40 w-[256px] space-y-2 p-2">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setOpenPopover(null);
+                                        setOrganizeDrawerTab('cameras');
+                                    }}
+                                    className="flex w-full items-center justify-between gap-2 rounded-[4px] px-2.5 py-1.5 text-left text-xs text-app-text transition-colors hover:bg-card-soft"
+                                >
+                                    <span className="flex items-center gap-2">
+                                        <Layers className="h-3.5 w-3.5 text-accent" />
+                                        <span>多机位与智能整理…</span>
+                                    </span>
+                                    <span className="font-mono text-[10px] tabular-nums text-app-text-tertiary">
+                                        {cameraRoster.knownCameraCount > 1
+                                            ? `${cameraRoster.knownCameraCount} 机位`
+                                            : `${sceneIndex.segments.length} 场景`}
+                                    </span>
+                                </button>
                                 <button
                                     type="button"
                                     onClick={() => {
@@ -4677,6 +4871,72 @@ export default function PhotoCullingPage({
                     }}
                 />
             )}
+
+            {/* v1.7 Multi-camera timeline, person clustering, scene segmentation & protected quota drawer */}
+            <SmartOrganizeDrawer
+                open={Boolean(organizeDrawerTab)}
+                initialTab={organizeDrawerTab || 'cameras'}
+                onClose={() => setOrganizeDrawerTab(null)}
+                photos={photos}
+                projectCards={projectCards}
+                resultsByFile={resultsByFile}
+                overrides={overrides}
+                photoMeta={photoMeta}
+                pairIndex={pairIndex}
+                combineRawJpg={combineRawJpg}
+                deliverables={deliverables}
+                setDeliverables={setDeliverables}
+                activePhoto={activePhoto}
+                getPhotoSrc={getPhotoSrc}
+                cameraRoster={cameraRoster}
+                cameraOffsets={cameraOffsets}
+                setCameraOffsets={setCameraOffsets}
+                cameraFilter={cameraFilter}
+                onChangeCameraFilter={setCameraFilter}
+                isBackfillingCameraMeta={isBackfillingCameraMeta}
+                onBackfillCameraMetadata={onBackfillCameraMetadata}
+                personIndex={personIndex}
+                personOverrides={personOverrides}
+                setPersonOverrides={setPersonOverrides}
+                personFilter={personFilter}
+                onChangePersonFilter={setPersonFilter}
+                sceneIndex={sceneIndex}
+                sceneOverrides={sceneOverrides}
+                setSceneOverrides={setSceneOverrides}
+                sceneFilter={sceneFilter}
+                onChangeSceneFilter={setSceneFilter}
+                burstGroups={groups}
+                onApplySmartAdjust={(plan) => {
+                    if (!plan?.changedFiles?.length) return;
+                    const expandedChanges = [];
+                    const seen = new Set();
+                    for (const change of plan.changedFiles) {
+                        const targets = expandPairedFiles(change.fileName, pairIndex, combineRawJpg);
+                        for (const f of targets) {
+                            if (seen.has(f)) continue;
+                            seen.add(f);
+                            expandedChanges.push({
+                                fileName: f,
+                                prevOverride: overrides[f],
+                                nextOverride: change.nextOverride,
+                            });
+                        }
+                    }
+                    if (!expandedChanges.length) return;
+                    recordEdit({ type: 'batch', changes: expandedChanges });
+                    applyOverridesBatch(
+                        Object.fromEntries(expandedChanges.map(({ fileName, nextOverride }) => [fileName, nextOverride]))
+                    );
+                    showNotice(`${plan.summaryText} · 可 ${keyLabel('undo')} 撤销`);
+                }}
+                onJumpToPhoto={(fileName) => {
+                    setOrganizeDrawerTab(null);
+                    selectMember(fileName);
+                }}
+                onRescanProject={handleStart}
+                onShowNotice={showNotice}
+                isScanning={isScanning}
+            />
 
             {/* v1.6 #2 Deliverables / Shot-list Checklist Drawer */}
             {setDeliverables && (

@@ -8,6 +8,7 @@ import { createExportService } from '../electron/services/export-service.js';
 import { createPhotoMetadataService } from '../electron/services/photo-metadata-service.js';
 import { createProcessService } from '../electron/services/process-service.js';
 import { computeMultiDimensionalScore, upgradeLegacyLocalResult, SCORE_VERSION } from '../electron/services/photo-scoring.js';
+import { formatCameraLabel, parseExifDateTimeMs } from '../electron/services/exif-fast.js';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -36,6 +37,15 @@ const {
     expandPairedFiles,
     inspectPairConflict,
 } = await load('raw-jpg-pairs');
+const {
+    buildCameraRoster,
+    suggestCameraOffsetSeconds,
+    formatOffsetSeconds,
+    normalizeCameraOffsets,
+} = await load('timeline-sync');
+const { clusterProjectFaces, normalizePersonOverrides } = await load('person-clusters');
+const { buildSceneSegments, normalizeSceneOverrides } = await load('scene-segments');
+const { suggestDeliverablesFromTimeline, planProtectedTargetAdjustment } = await load('smart-cull');
 
 function fixture(t) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cull-check-'));
@@ -1423,4 +1433,252 @@ test('v1.6 RAW+JPG pairing collapses same-folder pairs to one card, isolates sub
     assert.equal(check.entries[0].linkedFiles.length, 1);
     assert.equal(check.entries[0].keptFiles.length, 1);
     assert.equal(check.entries[0].status, DELIVERABLE_STATUS.READY);
+});
+
+test('v1.7 flatten export safely disambiguates cross-directory duplicate filenames while preserving RAW+JPG pair stem alignment', t => {
+    const dir = fixture(t);
+    const outDir = path.join(dir, 'flat-out');
+    fs.mkdirSync(path.join(dir, 'CardA'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'CardB'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'CardA/IMG_0001.JPG'), 'A-JPG');
+    fs.writeFileSync(path.join(dir, 'CardA/IMG_0001.CR3'), 'A-CR3');
+    fs.writeFileSync(path.join(dir, 'CardB/IMG_0001.JPG'), 'B-JPG');
+    fs.writeFileSync(path.join(dir, 'CardB/IMG_0002.JPG'), 'B-0002');
+
+    const service = createExportService();
+    const plan = service.planCopyExport(dir, ['CardA/IMG_0001.JPG', 'CardB/IMG_0001.JPG', 'CardB/IMG_0002.JPG'], {
+        outputDir: outDir,
+        pathStrategy: 'flatten',
+        includePairedFiles: true,
+    });
+    assert.equal(plan.success, true);
+    assert.equal(plan.pathStrategy, 'flatten');
+    assert.equal(plan.summary.crossDirDuplicateCount, 1);
+    assert.equal(plan.summary.renamedCount, 3);
+
+    const targetsBySource = Object.fromEntries(plan.entries.map((e) => [e.fileName, e.targetFileName]));
+    assert.equal(targetsBySource['CardA/IMG_0001.JPG'], 'CardA__IMG_0001.JPG');
+    assert.equal(targetsBySource['CardA/IMG_0001.CR3'], 'CardA__IMG_0001.CR3');
+    assert.equal(targetsBySource['CardB/IMG_0001.JPG'], 'CardB__IMG_0001.JPG');
+    assert.equal(targetsBySource['CardB/IMG_0002.JPG'], 'IMG_0002.JPG');
+
+    const execRes = service.executeCopyPlan(plan);
+    assert.equal(execRes.success, true);
+    assert.equal(execRes.copied, 4);
+    assert.equal(execRes.failedCount, 0);
+    assert.equal(fs.readFileSync(path.join(outDir, 'CardA__IMG_0001.JPG'), 'utf8'), 'A-JPG');
+    assert.equal(fs.readFileSync(path.join(outDir, 'CardA__IMG_0001.CR3'), 'utf8'), 'A-CR3');
+    assert.equal(fs.readFileSync(path.join(outDir, 'CardB__IMG_0001.JPG'), 'utf8'), 'B-JPG');
+    assert.equal(fs.readFileSync(path.join(outDir, 'IMG_0002.JPG'), 'utf8'), 'B-0002');
+});
+
+test('v1.7 multi-camera roster, serial disambiguation, clock offset sync, and unified timeline sorting', () => {
+    assert.equal(formatCameraLabel('SONY', 'ILCE-7M4'), 'SONY ILCE-7M4');
+    assert.equal(formatCameraLabel('Canon', 'Canon EOS R5'), 'Canon EOS R5');
+    assert.ok(Number.isFinite(parseExifDateTimeMs('2026:05:18 14:32:18')));
+
+    const files = ['a1.jpg', 'a2.jpg', 'b1.jpg', 'c1.jpg'];
+    const t0 = new Date(2026, 4, 18, 14, 0, 0).getTime();
+    const resultsByFile = new Map([
+        ['a1.jpg', { fileName: 'a1.jpg', camera: 'SONY ILCE-7M4', cameraSerial: '00001001', lens: '35mm', capturedAtMs: t0, dhash: '0000000000000000' }],
+        ['a2.jpg', { fileName: 'a2.jpg', camera: 'SONY ILCE-7M4', cameraSerial: '00001001', lens: '35mm', capturedAtMs: t0 + 10_000, dhash: 'ffffffffffffffff' }],
+        // Second identical Sony body with a different serial, clock 120s behind!
+        ['b1.jpg', { fileName: 'b1.jpg', camera: 'SONY ILCE-7M4', cameraSerial: '00002002', lens: '85mm', capturedAtMs: t0 - 115_000, dhash: '0f0f0f0f0f0f0f0f' }],
+        ['c1.jpg', { fileName: 'c1.jpg', camera: 'Canon EOS R5', lens: '50mm', capturedAtMs: t0 + 20_000, dhash: 'f0f0f0f0f0f0f0f0' }],
+    ]);
+
+    const roster = buildCameraRoster(files, resultsByFile, {});
+    assert.equal(roster.knownCameraCount, 3);
+    assert.equal(roster.hasMultiCamera, true);
+    assert.equal(roster.cameraByFile.get('a1.jpg'), 'SONY ILCE-7M4 #1001');
+    assert.equal(roster.cameraByFile.get('b1.jpg'), 'SONY ILCE-7M4 #2002');
+    assert.equal(roster.cameraByFile.get('c1.jpg'), 'Canon EOS R5');
+
+    // Sync b1.jpg (5s after a1.jpg in reality, currently recorded at t0 - 115s) to match a1.jpg -> +115s
+    const suggestion = suggestCameraOffsetSeconds('a1.jpg', 'b1.jpg', resultsByFile, {}, roster.cameraByFile);
+    assert.equal(suggestion.targetCamera, 'SONY ILCE-7M4 #2002');
+    assert.equal(suggestion.offsetSeconds, 115);
+    assert.equal(formatOffsetSeconds(115), '+1m 55s');
+
+    const offsets = normalizeCameraOffsets({ 'SONY ILCE-7M4 #2002': 120 });
+    const ordered = orderPhotos(files, resultsByFile, 'time', null, offsets, roster.cameraByFile);
+    // b1 adjusted time = t0 - 115s + 120s = t0 + 5s -> slots right between a1 (t0) and a2 (t0 + 10s)!
+    assert.deepEqual(ordered, ['a1.jpg', 'b1.jpg', 'a2.jpg', 'c1.jpg']);
+});
+
+test('v1.7 person clustering enforces same-photo must-not-link, identifies protagonists, and applies manual overrides', () => {
+    const unit = (arr) => {
+        const norm = Math.hypot(...arr);
+        return arr.map((v) => v / norm);
+    };
+    const vecA1 = unit([1, 0.1, 0, 0, 0.2, 0, 0, 0]);
+    const vecA2 = unit([0.99, 0.11, 0.01, 0, 0.19, 0, 0, 0]);
+    const vecATwin = unit([0.88, 0.35, 0.15, 0, 0.25, 0, 0, 0]); // sim > 0.85 to vecA1, in same photo as vecA1
+    const vecB1 = unit([0, 0, 1, 0.1, 0, 0.2, 0, 0]);
+
+    const files = ['p1.jpg', 'p2.jpg', 'p3.jpg', 'p4.jpg'];
+    const resultsByFile = new Map([
+        ['p1.jpg', {
+            fileName: 'p1.jpg',
+            verdict: 'keep',
+            faces: [
+                { index: 1, face_confidence: 0.95, area_ratio: 0.08, eye_state: 'open', laplacian: 300, descriptor: vecA1 },
+                // High-similarity face in SAME photo must NOT merge into the same cluster
+                { index: 2, face_confidence: 0.94, area_ratio: 0.07, eye_state: 'open', laplacian: 280, descriptor: vecATwin },
+            ],
+        }],
+        ['p2.jpg', {
+            fileName: 'p2.jpg',
+            verdict: 'keep',
+            faces: [{ index: 1, face_confidence: 0.92, area_ratio: 0.07, eye_state: 'open', laplacian: 260, descriptor: vecA2 }],
+        }],
+        ['p3.jpg', {
+            fileName: 'p3.jpg',
+            verdict: 'keep',
+            faces: [{ index: 1, face_confidence: 0.91, area_ratio: 0.07, eye_state: 'open', laplacian: 250, descriptor: vecA1 }],
+        }],
+        ['p4.jpg', {
+            fileName: 'p4.jpg',
+            verdict: 'review',
+            faces: [{ index: 1, face_confidence: 0.90, area_ratio: 0.06, eye_state: 'open', laplacian: 220, descriptor: vecB1 }],
+        }],
+    ]);
+
+    const idx = clusterProjectFaces(files, resultsByFile, {}, {});
+    assert.equal(idx.hasDescriptors, true);
+    assert.equal(idx.clusters.length, 3);
+    // p1#1 and p1#2 are guaranteed to belong to separate clusters
+    assert.equal(idx.byPhoto.get('p1.jpg').length, 2);
+    assert.equal(idx.clusters[0].photoCount, 3);
+    assert.equal(idx.clusters[0].isProtagonist, true);
+
+    // Verify manual rename, protagonist pin, and cluster merge
+    const [top, second] = idx.clusters;
+    const overridden = clusterProjectFaces(files, resultsByFile, {}, normalizePersonOverrides({
+        names: { [top.id]: '新娘' },
+        pinned: { [second.id]: true },
+        mergedInto: { [idx.clusters[2].id]: second.id },
+    }));
+    assert.equal(overridden.clusters.length, 2);
+    assert.equal(overridden.byId.get(top.id).name, '新娘');
+    assert.equal(overridden.byId.get(second.id).isProtagonist, true);
+});
+
+test('v1.7 scene segmentation splits on time gaps and visual shifts and suggests deliverables safely', () => {
+    const t0 = new Date(2026, 4, 18, 10, 0, 0).getTime();
+    const outdoor = [1, 0, 0, 0, 0, 0, 0, 0];
+    const indoor = [0, 0, 0, 0, 1, 0, 0, 0];
+    const files = ['s1.jpg', 's2.jpg', 's3.jpg', 's4.jpg', 's5.jpg'];
+    const resultsByFile = new Map([
+        ['s1.jpg', { fileName: 's1.jpg', verdict: 'keep', score: 90, capturedAtMs: t0, sceneSignature: outdoor, faces: [{ index: 1 }, { index: 2 }, { index: 3 }, { index: 4 }, { index: 5 }] }],
+        ['s2.jpg', { fileName: 's2.jpg', verdict: 'keep', score: 88, capturedAtMs: t0 + 30_000, sceneSignature: outdoor, faces: [{ index: 1 }, { index: 2 }, { index: 3 }, { index: 4 }] }],
+        // Visual shift after 2 minutes (below 8-minute time gap) splits into Scene 2
+        ['s3.jpg', { fileName: 's3.jpg', verdict: 'keep', score: 85, capturedAtMs: t0 + 150_000, sceneSignature: indoor, faces: [{ index: 1 }] }],
+        // Large 15-minute gap splits into Scene 3
+        ['s4.jpg', { fileName: 's4.jpg', verdict: 'keep', score: 80, capturedAtMs: t0 + 1_100_000, sceneSignature: indoor, faces: [] }],
+        ['s5.jpg', { fileName: 's5.jpg', verdict: 'review', score: 70, capturedAtMs: t0 + 1_110_000, sceneSignature: indoor, faces: [] }],
+    ]);
+
+    const segs = buildSceneSegments(files, resultsByFile, { overrides: {} });
+    assert.equal(segs.segments.length, 3);
+    assert.equal(segs.segments[0].inferredKind, 'large_group');
+    assert.equal(segs.segments[2].inferredKind, 'ambient');
+
+    // Merge Scene 3 into Scene 2 via override
+    const merged = buildSceneSegments(files, resultsByFile, {
+        sceneOverrides: normalizeSceneOverrides({
+            names: { [segs.segments[0].id]: '草坪大合影' },
+            mergedWithPrev: [segs.segments[2].id],
+        }),
+    });
+    assert.equal(merged.segments.length, 2);
+    assert.equal(merged.segments[0].title, '草坪大合影');
+
+    // Suggest deliverables pre-fills unlinked existing item first
+    const unlinkedGroupDeliv = createDeliverableItem({ title: '双方父母合影', minCount: 2, requirePrimary: true });
+    const suggestions = suggestDeliverablesFromTimeline({
+        segments: segs.segments,
+        existingDeliverables: [unlinkedGroupDeliv],
+    });
+    assert.equal(suggestions[0].action, 'link_existing');
+    assert.equal(suggestions[0].targetDeliverableId, unlinkedGroupDeliv.id);
+    assert.deepEqual(suggestions[0].photoFiles, ['s1.jpg', 's2.jpg']);
+});
+
+test('v1.7 protected target-count adjustment enforces manual locks, primary picks, and deliverable floors and persists v1.7 project state', t => {
+    const files = ['f1.jpg', 'f2.jpg', 'f3.jpg', 'f4.jpg', 'f5.jpg', 'f6.jpg'];
+    const resultsByFile = new Map([
+        ['f1.jpg', { fileName: 'f1.jpg', verdict: 'keep', score: 95 }],
+        ['f2.jpg', { fileName: 'f2.jpg', verdict: 'keep', score: 90 }],
+        ['f3.jpg', { fileName: 'f3.jpg', verdict: 'keep', score: 85 }],
+        ['f4.jpg', { fileName: 'f4.jpg', verdict: 'keep', score: 78 }],
+        ['f5.jpg', { fileName: 'f5.jpg', verdict: 'review', score: 72 }],
+        ['f6.jpg', { fileName: 'f6.jpg', verdict: 'reject', score: 40 }],
+    ]);
+    const overrides = {
+        'f1.jpg': { verdict: 'keep', source: 'manual', locked: true }, // manually locked keep
+        'f6.jpg': { verdict: 'reject', source: 'manual', locked: true }, // manually locked reject
+    };
+    const photoMeta = {
+        'f2.jpg': { pickRole: 'primary' }, // primary pick
+    };
+    const deliverables = [
+        linkPhotosToDeliverable(
+            createDeliverableItem({ title: '仪式合影', minCount: 1 }),
+            ['f3.jpg'] // f3 is sole keeper for this deliverable -> protected floor!
+        ),
+    ];
+
+    // Trying to reduce 4 keepers down to 1 must clamp at 3 (protecting f1 manual, f2 primary, f3 deliverable) and demote only f4
+    const shrinkPlan = planProtectedTargetAdjustment({
+        scopeFiles: files,
+        targetKeepCount: 1,
+        resultsByFile,
+        overrides,
+        photoMeta,
+        deliverables,
+        demoteTo: 'review',
+    });
+    assert.equal(shrinkPlan.protectedFloorCount, 3);
+    assert.equal(shrinkPlan.clampedByProtection, true);
+    assert.equal(shrinkPlan.effectiveTargetCount, 3);
+    assert.deepEqual(shrinkPlan.demoteFiles, ['f4.jpg']);
+    assert.equal(shrinkPlan.nextOverrides['f4.jpg'].source, 'smart_adjust');
+    assert.equal(shrinkPlan.nextOverrides['f4.jpg'].locked, false);
+
+    // Trying to expand to all 6 must promote f5 (review) but NEVER override manually locked reject f6
+    const growPlan = planProtectedTargetAdjustment({
+        scopeFiles: files,
+        targetKeepCount: 6,
+        resultsByFile,
+        overrides,
+        photoMeta,
+        deliverables,
+    });
+    assert.deepEqual(growPlan.promoteFiles, ['f5.jpg']);
+    assert.equal(growPlan.effectiveTargetCount, 5);
+    assert.equal(growPlan.clampedByProtection, true);
+
+    // Persistence of cameraOffsets, personOverrides, sceneOverrides in project-state.js
+    const dir = fixture(t);
+    const store = createProjectStateStore({ app: { getPath: () => dir } });
+    const projectPath = path.join(dir, 'multi-cam');
+    fs.mkdirSync(projectPath);
+    store.saveProjectState(projectPath, {
+        projectMeta: { name: '双机位婚礼', photoCount: 6 },
+        cameraOffsets: { 'SONY ILCE-7M4': 120 },
+        personOverrides: { names: { 'person:f1.jpg#1': '新娘' }, pinned: {}, mergedInto: {}, excludedFaces: [] },
+        sceneOverrides: { names: { 'scene:f1.jpg': '仪式' }, mergedWithPrev: [] },
+    });
+    const summaryItem = store.listProjects()[0];
+    assert.equal(summaryItem.cameraOffsets, undefined);
+    assert.equal(summaryItem.personOverrides, undefined);
+    assert.equal(summaryItem.sceneOverrides, undefined);
+    const reloaded = store.getProjectState(projectPath);
+    assert.deepEqual(reloaded.cameraOffsets, { 'SONY ILCE-7M4': 120 });
+    assert.equal(reloaded.personOverrides.names['person:f1.jpg#1'], '新娘');
+    assert.equal(reloaded.sceneOverrides.names['scene:f1.jpg'], '仪式');
+    // Older save omitting v1.7 fields preserves them
+    store.saveProjectState(projectPath, { projectMeta: { name: '双机位婚礼', photoCount: 6 } });
+    assert.deepEqual(store.getProjectState(projectPath).cameraOffsets, { 'SONY ILCE-7M4': 120 });
 });

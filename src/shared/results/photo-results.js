@@ -137,6 +137,11 @@ export function normalizeScanResult(raw) {
             : typeof raw.sharpness_score === 'number' ? raw.sharpness_score : null,
         capturedAtMs: typeof raw.capturedAtMs === 'number' ? raw.capturedAtMs
             : typeof raw.captured_at_ms === 'number' ? raw.captured_at_ms : null,
+        camera: typeof raw.camera === 'string' && raw.camera.trim() ? raw.camera.trim() : null,
+        cameraSerial: typeof raw.cameraSerial === 'string' && raw.cameraSerial.trim() ? raw.cameraSerial.trim() : null,
+        lens: typeof raw.lens === 'string' && raw.lens.trim() ? raw.lens.trim() : null,
+        sceneSignature: Array.isArray(raw.sceneSignature) ? raw.sceneSignature
+            : (Array.isArray(raw.scene_signature) ? raw.scene_signature : null),
         scoreReason: raw.scoreReason || raw.reason || '',
         engineResults: Array.isArray(raw.engineResults) ? raw.engineResults : [],
         histogram: raw.histogram || null,
@@ -147,6 +152,7 @@ export function normalizeScanResult(raw) {
 export const DECISION_SOURCES = Object.freeze({
     MACHINE: 'machine',
     BATCH_KEEP_BEST: 'batch_keep_best',
+    SMART_ADJUST: 'smart_adjust',
     MANUAL: 'manual',
     GROUP_REVIEW: 'group_review',
     UNKNOWN: 'unknown',
@@ -164,13 +170,14 @@ export function parseOverrideEntry(override) {
     }
     if (typeof override === 'object' && override.verdict) {
         const source = override.source === DECISION_SOURCES.BATCH_KEEP_BEST
+            || override.source === DECISION_SOURCES.SMART_ADJUST
             || override.source === DECISION_SOURCES.GROUP_REVIEW
             || override.source === DECISION_SOURCES.MANUAL
             ? override.source
             : DECISION_SOURCES.MANUAL;
         const locked = typeof override.locked === 'boolean'
             ? override.locked
-            : source !== DECISION_SOURCES.BATCH_KEEP_BEST;
+            : (source !== DECISION_SOURCES.BATCH_KEEP_BEST && source !== DECISION_SOURCES.SMART_ADJUST);
         return {
             verdict: override.verdict,
             source,
@@ -190,7 +197,7 @@ export function createOverrideEntry(verdict, source = DECISION_SOURCES.MANUAL, o
     const resolvedSource = source || DECISION_SOURCES.MANUAL;
     const locked = typeof options.locked === 'boolean'
         ? options.locked
-        : resolvedSource !== DECISION_SOURCES.BATCH_KEEP_BEST;
+        : (resolvedSource !== DECISION_SOURCES.BATCH_KEEP_BEST && resolvedSource !== DECISION_SOURCES.SMART_ADJUST);
     return {
         verdict,
         source: resolvedSource,
@@ -398,12 +405,23 @@ export function countDecisions({ counts, positions, resultsByFile }, overrides) 
     return next;
 }
 
+function effectiveCapturedAtMs(fileName, results, cameraOffsets, cameraByFile) {
+    const res = results?.get?.(fileName);
+    const raw = res?.capturedAtMs;
+    if (!Number.isFinite(raw)) return Infinity;
+    if (!cameraOffsets) return raw;
+    const camKey = cameraByFile?.get?.(fileName) || (res?.camera ? String(res.camera).trim() : null);
+    const offsetSec = (camKey && Number.isFinite(Number(cameraOffsets[camKey]))) ? Number(cameraOffsets[camKey]) : 0;
+    return raw + offsetSec * 1000;
+}
+
 const byName = new Intl.Collator('zh-CN', { numeric: true });
-export function orderPhotos(files, results, mode, photoMeta = null) {
+export function orderPhotos(files, results, mode, photoMeta = null, cameraOffsets = null, cameraByFile = null) {
     if (mode === 'name') return files.slice().sort(byName.compare);
     if (mode === 'time') {
         return files.slice().sort((a, b) =>
-            (results.get(a)?.capturedAtMs ?? Infinity) - (results.get(b)?.capturedAtMs ?? Infinity));
+            effectiveCapturedAtMs(a, results, cameraOffsets, cameraByFile)
+            - effectiveCapturedAtMs(b, results, cameraOffsets, cameraByFile));
     }
     if (mode === 'score_desc') {
         return files.slice().sort((a, b) =>

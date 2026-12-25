@@ -1,6 +1,7 @@
 const { createHash } = require('crypto');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { formatCameraLabel, parseExifDateTimeMs } = require('./services/exif-fast');
 
 function commandExists(command) {
     const result = spawnSync('sh', ['-c', 'command -v "$1"', 'sh', command], {
@@ -279,6 +280,52 @@ class ExiftoolDaemon {
             console.error(`[Exiftool] Metadata read failed for ${filePath}:`, err.message);
             return null;
         }
+    }
+
+    async getBatchCameraMetadata(filePaths = []) {
+        if (!this.ready || !Array.isArray(filePaths) || !filePaths.length) return {};
+        const valid = filePaths.filter((p) => typeof p === 'string' && p && !/[\r\n\0]/.test(p));
+        if (!valid.length) return {};
+
+        const out = {};
+        const chunkSize = 64;
+        for (let i = 0; i < valid.length; i += chunkSize) {
+            const chunk = valid.slice(i, i + chunkSize);
+            try {
+                const raw = await this.execute([
+                    '-json',
+                    '-DateTimeOriginal',
+                    '-CreateDate',
+                    '-Make',
+                    '-Model',
+                    '-SerialNumber',
+                    '-InternalSerialNumber',
+                    '-LensModel',
+                    ...chunk,
+                ]);
+                const parsed = JSON.parse(raw.trim() || '[]');
+                for (const item of parsed) {
+                    const sourceFile = item?.SourceFile;
+                    if (!sourceFile) continue;
+                    const dateStr = textValue(item.DateTimeOriginal) || textValue(item.CreateDate);
+                    const camera = formatCameraLabel(item.Make, item.Model);
+                    const serial = textValue(item.SerialNumber) || textValue(item.InternalSerialNumber);
+                    const lens = textValue(item.LensModel);
+                    const meta = {
+                        capturedAt: dateStr,
+                        capturedAtMs: parseExifDateTimeMs(dateStr),
+                        camera,
+                        cameraSerial: serial,
+                        lens,
+                    };
+                    out[sourceFile] = meta;
+                    out[path.resolve(sourceFile)] = meta;
+                }
+            } catch (err) {
+                console.error('[Exiftool] Batch camera metadata read failed:', err.message);
+            }
+        }
+        return out;
     }
 
     stop() {

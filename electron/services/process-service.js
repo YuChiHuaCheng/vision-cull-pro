@@ -8,6 +8,7 @@ const { net } = require('electron');
 const { isJPG, isRAW, listImageFiles, normalizeFormatFilter } = require('../file-types');
 const { resolveAnalyzerCommand } = require('../analyzer-runtime');
 const { computeMultiDimensionalScore, summarizeScoreReason } = require('./photo-scoring');
+const { readFastExif } = require('./exif-fast');
 
 const CLOUD_AI_ENABLED = false;
 const PREFETCH_WINDOW = 2;
@@ -42,11 +43,19 @@ function extractCapturedAtMs(filePath, fsModule) {
     }
 }
 
-function burstMetadata(result, filePath, fsModule) {
+function burstMetadata(result, filePath, fsModule, exifEntry = null) {
+    const fast = exifEntry || readFastExif(filePath, fsModule);
+    let capturedAtMs = fast?.capturedAtMs ?? null;
+    if (capturedAtMs == null) {
+        capturedAtMs = extractCapturedAtMs(filePath, fsModule);
+    }
     return {
         dhash: result.dhash || null,
         sharpnessScore: typeof result.sharpness_score === 'number' ? result.sharpness_score : null,
-        capturedAtMs: extractCapturedAtMs(filePath, fsModule),
+        capturedAtMs,
+        camera: fast?.camera || null,
+        cameraSerial: fast?.cameraSerial || null,
+        lens: fast?.lens || null,
     };
 }
 
@@ -182,6 +191,7 @@ function createProcessService({
                 analyzerCommand,
                 workerCount,
                 inspectAllFaces,
+                exiftoolDaemon,
                 previews,
                 sendUpdate,
                 signal,
@@ -551,6 +561,7 @@ function localResult(result, threshold, embeddedPreview) {
         faceCoverage, uninspectedFaces,
         imageSize: result.image_size ?? null,
         histogram: result.histogram || null,
+        sceneSignature: Array.isArray(result.scene_signature) ? result.scene_signature : null,
         focus: result.focus || null,
     };
 }
@@ -565,13 +576,25 @@ function localWorkerCount(total, available, requested = process.env.VISIONCULL_W
 
 async function runLocalProcess({
     files, targetPath, blurThreshold, analyzerCommand, previews, sendUpdate, workerCount, inspectAllFaces,
-    signal: scanSignal, taskId, startupTimeoutMs, photoTimeoutMs, fsModule, pathModule, spawnProcess,
+    exiftoolDaemon, signal: scanSignal, taskId, startupTimeoutMs, photoTimeoutMs, fsModule, pathModule, spawnProcess,
 }) {
     const count = localWorkerCount(files.length, analyzerCommand.available, workerCount);
     const pool = new AbortController();
     const signal = AbortSignal.any([scanSignal, pool.signal]);
     let nextIndex = 0;
     let completed = 0;
+
+    // Best-effort fast batch camera/timestamp EXIF read so multi-camera timeline & RAW timestamps are accurate.
+    let batchCameraMap = {};
+    if (exiftoolDaemon?.ready && typeof exiftoolDaemon.getBatchCameraMetadata === 'function' && files.length) {
+        try {
+            const absPaths = files.map((f) => pathModule.join(targetPath, f));
+            batchCameraMap = await exiftoolDaemon.getBatchCameraMetadata(absPaths) || {};
+        } catch {
+            batchCameraMap = {};
+        }
+    }
+    if (signal.aborted) return;
 
     async function worker() {
         let analyzer;
@@ -627,10 +650,11 @@ async function runLocalProcess({
                     result = { verdict: 'failed', reason: `读取文件信息失败：${error.message}` };
                     fileSize = '未知';
                 }
+                const exifEntry = batchCameraMap[originalPath] || batchCameraMap[pathModule.resolve(originalPath)] || null;
                 sendUpdate({
                     type: 'progress', current: ++completed, total: files.length, fileName: file,
                     ...localResult(result, blurThreshold, isRAW(file) && !!previewPath), originalPath, previewPath, fileSize,
-                    ...burstMetadata(result, originalPath, fsModule),
+                    ...burstMetadata(result, originalPath, fsModule, exifEntry),
                 });
             }
         } finally {

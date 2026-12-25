@@ -117,6 +117,7 @@ export default function ExportReviewModal({
 }) {
     const [phase, setPhase] = useState(initialResult ? 'result' : 'review'); // 'review' | 'executing' | 'result'
     const [outputDir, setOutputDir] = useState(initialOutputDir);
+    const [pathStrategy, setPathStrategy] = useState('preserve'); // 'preserve' | 'flatten'
     const [pairedDecisions, setPairedDecisions] = useState({});
     const [plan, setPlan] = useState(null);
     const [planLoading, setPlanLoading] = useState(false);
@@ -134,6 +135,7 @@ export default function ExportReviewModal({
     useEffect(() => {
         if (!open) return;
         setOutputDir(initialOutputDir);
+        setPathStrategy('preserve');
         setPairedDecisions({});
         setPlanError('');
         setManifestSaveState(null);
@@ -155,7 +157,7 @@ export default function ExportReviewModal({
     }, [open, initialResult, initialOutputDir, mode]);
 
     // Dry-run plan generation
-    const loadPlan = useCallback(async (overrideDir, overrideDecisions) => {
+    const loadPlan = useCallback(async (overrideDir, overrideDecisions, overridePathStrategy = pathStrategy) => {
         if (!open || initialResult || !sourcePath) return;
         setPlanLoading(true);
         setPlanError('');
@@ -164,6 +166,7 @@ export default function ExportReviewModal({
                 const res = await Bridge.planCopyExport(sourcePath, copyItems, {
                     outputDir: overrideDir || undefined,
                     strategy: exportStrategy,
+                    pathStrategy: overridePathStrategy,
                     includePairedFiles,
                     overwrite: false,
                     pairedDecisions: overrideDecisions,
@@ -195,15 +198,15 @@ export default function ExportReviewModal({
             setPlanLoading(false);
         }
     }, [
-        open, initialResult, sourcePath, mode, copyItems, exportStrategy,
+        open, initialResult, sourcePath, mode, copyItems, exportStrategy, pathStrategy,
         includePairedFiles, verdictsByFile, manualLockedByFile, xmpResults, xmpOverwrite, allProjectFiles,
     ]);
 
     useEffect(() => {
         if (open && phase === 'review' && !initialResult) {
-            loadPlan(outputDir, pairedDecisions);
+            loadPlan(outputDir, pairedDecisions, pathStrategy);
         }
-    }, [open, phase, initialResult, outputDir, pairedDecisions, loadPlan]);
+    }, [open, phase, initialResult, outputDir, pairedDecisions, pathStrategy, loadPlan]);
 
     useEffect(() => {
         if (!open) return;
@@ -429,6 +432,10 @@ export default function ExportReviewModal({
     if (!open) return null;
 
     const copyEntries = mode === 'copy' ? (plan?.entries || []) : [];
+    const hasSubdirEntries = mode === 'copy' && copyItems.some((item) => {
+        const name = typeof item === 'string' ? item : item?.fileName;
+        return typeof name === 'string' && name.includes('/');
+    });
     const displayedCopyEntries = showConflictsOnly
         ? copyEntries.filter((e) => e.conflictReason)
         : copyEntries;
@@ -547,6 +554,38 @@ export default function ExportReviewModal({
                                     · {copySummary.conflictCount} 个配对冲突（{showConflictsOnly ? '显示全部' : '仅看冲突'}）
                                 </button>
                             )}
+                            {copySummary.renamedCount > 0 && (
+                                <span className="text-accent">
+                                    · 跨目录同名已自动加前缀防覆盖 {copySummary.renamedCount} 个
+                                </span>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Multi-subdirectory output path strategy selector */}
+                    {phase === 'review' && mode === 'copy' && hasSubdirEntries && (
+                        <div className="mt-2 flex items-center justify-between gap-2 rounded-[4px] border border-app-border bg-input px-2.5 py-1.5 text-[11px]">
+                            <span className="text-app-text-secondary">多目录输出结构</span>
+                            <div className="flex items-center gap-1">
+                                {[
+                                    { key: 'preserve', label: '保留子目录层级' },
+                                    { key: 'flatten', label: '平铺单目录（同名自动加前缀）' },
+                                ].map((opt) => (
+                                    <button
+                                        key={opt.key}
+                                        type="button"
+                                        aria-pressed={pathStrategy === opt.key}
+                                        onClick={() => setPathStrategy(opt.key)}
+                                        className={`rounded-[3px] border px-2 py-0.5 text-[10.5px] transition-colors ${
+                                            pathStrategy === opt.key
+                                                ? 'border-accent/60 bg-accent/12 font-medium text-accent'
+                                                : 'border-app-border bg-card text-app-text-secondary hover:text-app-text'
+                                        }`}
+                                    >
+                                        {opt.label}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
                     )}
 
@@ -714,9 +753,16 @@ export default function ExportReviewModal({
                                                 }`}
                                             >
                                                 <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] items-center gap-2">
-                                                    <span className="truncate font-mono text-app-text" title={entry.fileName}>
-                                                        {entry.fileName}
-                                                    </span>
+                                                    <div className="min-w-0">
+                                                        <div className="truncate font-mono text-app-text" title={entry.fileName}>
+                                                            {entry.fileName}
+                                                        </div>
+                                                        {entry.renamed && entry.targetFileName && (
+                                                            <div className="truncate font-mono text-[10px] text-accent" title={`输出文件名：${entry.targetFileName}`}>
+                                                                → {entry.targetFileName}
+                                                            </div>
+                                                        )}
+                                                    </div>
                                                     <span className="truncate text-app-text-secondary">
                                                         {entry.role === 'paired'
                                                             ? `配对 ${entry.pairedWith || ''}`

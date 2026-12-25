@@ -52,15 +52,21 @@ export function computeFrameQualityScore(result) {
 }
 
 export function buildBurstGroups(files, resultsByFile, options = {}) {
-    const { maxTimeGapMs, maxHammingDistance, fallbackAdjacentDistance } = {
+    const { maxTimeGapMs, maxHammingDistance, fallbackAdjacentDistance, cameraOffsets, cameraByFile } = {
         ...DEFAULT_BURST_OPTIONS, ...options,
     };
     const frames = files.map((fileName, index) => {
         const result = resultsByFile instanceof Map ? resultsByFile.get(fileName) : resultsByFile[fileName];
-        const time = result?.capturedAtMs;
+        const rawTime = result?.capturedAtMs;
+        let time = Number.isFinite(rawTime) && rawTime >= 0 ? rawTime : null;
+        if (time != null && cameraOffsets) {
+            const camKey = cameraByFile?.get?.(fileName) || (result?.camera ? String(result.camera).trim() : null);
+            const offsetSec = (camKey && Number.isFinite(Number(cameraOffsets[camKey]))) ? Number(cameraOffsets[camKey]) : 0;
+            time += offsetSec * 1000;
+        }
         return {
             fileName, index, result, hash: result?.dhash,
-            time: Number.isFinite(time) && time >= 0 ? time : null,
+            time,
         };
     });
     frames.sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity) || a.index - b.index);

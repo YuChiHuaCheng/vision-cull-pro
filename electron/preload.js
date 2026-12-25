@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     deleteProjectState: (projectPath) => ipcRenderer.invoke('state:deleteProject', projectPath),
     getStorageInfo: () => ipcRenderer.invoke('state:getStorageInfo'),
     getPhotoMetadata: (filePath) => ipcRenderer.invoke('photo:getMetadata', filePath),
+    getBatchCameraMetadata: (projectPath, fileNames) => ipcRenderer.invoke('photo:batchCameraMeta', projectPath, fileNames),
 
     selectFolder: () => ipcRenderer.invoke('dialog:openDirectory'),
     resolveDroppedPath: (rawPath) => ipcRenderer.invoke('dialog:resolveDroppedPath', rawPath),
