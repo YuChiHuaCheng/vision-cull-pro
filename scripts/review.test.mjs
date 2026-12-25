@@ -245,30 +245,32 @@ test('project metadata updates are atomic, scoped to name/type, and retain the l
     const root = fixture(t);
     const app = { getPath: () => root };
     const store = createProjectStateStore({ app });
-    const original = { projectMeta: { name: 'old', type: 'other', path: '/a', photoCount: 1 },
+    const projA = path.join(root, 'missing-a');
+    const projB = path.join(root, 'missing-b');
+    const original = { projectMeta: { name: 'old', type: 'other', path: projA, photoCount: 1 },
         scanResults: [{ fileName: 'a.jpg' }], overrides: { 'a.jpg': 'keep' } };
-    store.saveProjectState('/a', original);
-    store.saveProjectState('/b', { name: 'legacy', photoCount: 4 });
-    const result = store.updateProjectMeta('/a', {
+    store.saveProjectState(projA, original);
+    store.saveProjectState(projB, { name: 'legacy', photoCount: 4 });
+    const result = store.updateProjectMeta(projA, {
         name: '  年会  ', type: 'event', path: '/bad', photoCount: 0, scanResults: [], overrides: {},
     });
     assert.equal(result.success, true);
     const fresh = createProjectStateStore({ app });
-    const saved = fresh.getProjectState('/a');
+    const saved = fresh.getProjectState(projA);
     assert.deepEqual(saved.projectMeta, { ...original.projectMeta, name: '年会', type: 'event',
         updatedAt: saved.updatedAt, directoryExists: false });
     assert.ok(Number.isFinite(Date.parse(saved.updatedAt)));
     assert.deepEqual(saved.scanResults, original.scanResults);
     assert.deepEqual(saved.overrides, original.overrides);
-    assert.equal(fresh.getAppState().recentProjectPath, '/b');
-    assert.equal(store.updateProjectMeta('/a', { name: ' ', type: 'other' }).success, false);
+    assert.equal(fresh.getAppState().recentProjectPath, projB);
+    assert.equal(store.updateProjectMeta(projA, { name: ' ', type: 'other' }).success, false);
     assert.equal(store.updateProjectMeta('constructor', { name: 'bad' }).success, false);
-    assert.deepEqual(fresh.getProjectState('/a'), saved);
-    store.updateProjectMeta('/b', { name: 'renamed' });
-    assert.equal(fresh.getProjectState('/b').name, 'renamed');
+    assert.deepEqual(fresh.getProjectState(projA), saved);
+    store.updateProjectMeta(projB, { name: 'renamed' });
+    assert.equal(fresh.getProjectState(projB).name, 'renamed');
     const broken = createProjectStateStore({ app, fsModule: { ...fs, renameSync() { throw new Error('rename failed'); } } });
-    assert.throws(() => broken.updateProjectMeta('/a', { name: 'lost' }), /rename failed/);
-    assert.deepEqual(broken.getProjectState('/a'), saved);
+    assert.throws(() => broken.updateProjectMeta(projA, { name: 'lost' }), /rename failed/);
+    assert.deepEqual(broken.getProjectState(projA), saved);
     assert.deepEqual(fs.readdirSync(root).sort(), ['project-data', 'project-state.json']);
     assert.equal(fs.readdirSync(path.join(root, 'project-data')).some((f) => f.includes('.tmp')), false);
 });

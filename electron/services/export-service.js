@@ -325,6 +325,15 @@ function createExportService({ fsModule = fs, pathModule = path } = {}) {
     function planCopyExport(sourcePath, items, options = {}) {
         try {
             const outputDir = outputDirectory(sourcePath, options);
+            let outStat = null;
+            try {
+                outStat = fsModule.lstatSync(outputDir, { throwIfNoEntry: false });
+            } catch (error) {
+                throw Object.assign(error, { directoryUnavailable: true });
+            }
+            if (outStat && !outStat.isDirectory()) {
+                throw Object.assign(new Error('目标输出路径不是目录'), { directoryUnavailable: true });
+            }
             const includePairedFiles = options.includePairedFiles === true;
             const overwrite = options.overwrite === true;
             const pathStrategy = options.pathStrategy === 'flatten' ? 'flatten' : 'preserve';
