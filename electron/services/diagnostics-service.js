@@ -77,7 +77,7 @@ function createDiagnosticsService({
             privacyNotice: '本诊断报告已自动脱敏：不包含原图、照片文件名、项目路径或客户信息。',
             app: {
                 name: 'LumiCull 择光',
-                version: app?.getVersion?.() || '1.7.0',
+                version: app?.getVersion?.() || '1.5.0',
                 isPackaged: Boolean(app?.isPackaged),
                 electron: process.versions?.electron || null,
                 node: process.versions?.node || null,

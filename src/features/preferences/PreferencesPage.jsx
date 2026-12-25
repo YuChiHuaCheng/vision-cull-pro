@@ -268,7 +268,7 @@ export default function PreferencesPage({
 
     const effectiveUpdate = updateState || {
         status: 'idle',
-        currentVersion: '1.7.0',
+        currentVersion: '1.5.0',
         latestVersion: null,
         platform: detectedOS === 'win' ? 'win32' : 'darwin',
         arch: '',
@@ -791,7 +791,7 @@ export default function PreferencesPage({
                                     <ArrowUpCircle className="h-4 w-4 text-accent" strokeWidth={1.6} />
                                     <span className="text-xs font-semibold text-app-text">应用更新</span>
                                     <span className="rounded-[4px] border border-app-border-strong bg-card-soft px-1.5 py-0.5 font-mono text-[10.5px] text-app-text-secondary">
-                                        v{effectiveUpdate.currentVersion || '1.7.0'}
+                                        v{effectiveUpdate.currentVersion || '1.5.0'}
                                     </span>
                                     {updateStatus === 'available' && effectiveUpdate.latestVersion && (
                                         <span className="status-pill status-pill-info font-mono text-[10px]">

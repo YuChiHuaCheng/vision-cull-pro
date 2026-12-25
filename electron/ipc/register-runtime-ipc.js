@@ -10,7 +10,7 @@ function registerRuntimeIpc({ app, runtimeService, diagnosticsService, shellModu
     ipcMain.handle('runtime:exportDiagnostics', async (event) => {
         if (!diagnosticsService) return { success: false, error: '诊断服务不可用' };
         const window = BrowserWindow.fromWebContents(event.sender);
-        const version = app?.getVersion?.() || '1.7.0';
+        const version = app?.getVersion?.() || '1.5.0';
         const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
         const defaultName = `LumiCull-diagnostics-v${version}-${stamp}.json`;
         const defaultDir = app?.getPath?.('downloads') || app?.getPath?.('desktop') || '';

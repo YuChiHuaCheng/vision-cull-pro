@@ -1,4 +1,4 @@
-# LumiCull 择光 v1.7.0 公测体验指南
+# LumiCull 择光 v1.5.0 公测体验指南
 
 感谢参与 **LumiCull 择光** 公测！本软件 100% 本地离线运行，**不上传照片、不采集客户信息、淘汰仅做标记绝不删除原片**。首次体验建议先复制一份 100–300 张的测试目录上手。
 
@@ -9,7 +9,7 @@
 由于公测版尚未购买 Apple Developer / Windows EV 商业代码签名证书，系统首次拦截属于正常现象：
 
 ### macOS（Apple Silicon M1/M2/M3/M4/M5）
-1. 打开 `LumiCull-1.7.0-macOS-arm64.dmg`，将 **LumiCull** 拖入右侧「应用程序（Applications）」。
+1. 打开 `LumiCull-1.5.0-macOS-arm64.dmg`，将 **LumiCull** 拖入右侧「应用程序（Applications）」。
 2. 若打开时提示「已损坏，无法打开」或「无法验证开发者」：
    - **方式 A（推荐，一行终端命令解禁）**：打开「终端（Terminal）」，复制粘贴并回车：
      ```bash
@@ -19,7 +19,7 @@
 3. 后续版本可在「偏好设置 → 应用更新」通过内置 **Sparkle 2** 直接一键更新并重启。
 
 ### Windows（x64）
-1. 运行 `LumiCull-1.7.0-Windows-x64.exe`。
+1. 运行 `LumiCull-1.5.0-Windows-x64.exe`。
 2. 若弹出 Windows SmartScreen 蓝色提示框，点击 **「更多信息」→「仍要运行」** 即可。
 
 ---

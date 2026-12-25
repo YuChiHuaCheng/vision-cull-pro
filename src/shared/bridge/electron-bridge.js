@@ -380,7 +380,7 @@ export const Bridge = {
         return {
             status: 'idle',
             repo: 'YuChiHuaCheng/vision-cull-pro',
-            currentVersion: '1.7.0',
+            currentVersion: '1.5.0',
             latestVersion: null,
             releaseName: null,
             releaseNotes: '',
@@ -402,7 +402,7 @@ export const Bridge = {
         return {
             ...(await Bridge.getUpdateStatus()),
             status: 'up-to-date',
-            latestVersion: '1.7.0',
+            latestVersion: '1.5.0',
             checkedAt: new Date().toISOString(),
         };
     },
